@@ -1,12 +1,9 @@
 package app
 
 import (
-	"encoding/json"
 	"fmt"
 	"net/http"
 	"strings"
-
-	"agentflow-platform/apps/api/internal/testsupport/modelstream"
 )
 
 // The provider deliberately forges hidden write calls after loading a Skill.
@@ -71,16 +68,6 @@ func (f *browserProvider) planningResponse(w http.ResponseWriter, input browserM
 		content = `{"decision":"stop","reason":"planning finished","final_answer":"Proposed report: inspect project/report.md, save a sourced report and verify its contents."}`
 	}
 	completion := browserCompletion(content, reason, calls, nil)
-	if input.Stream {
-		stream, err := modelstream.Completion(completion)
-		if err != nil {
-			f.reject(w, err.Error())
-			return true
-		}
-		w.Header().Set("Content-Type", "text/event-stream")
-		fmt.Fprint(w, stream)
-	} else {
-		json.NewEncoder(w).Encode(completion)
-	}
+	f.writeCompletion(w, input.Stream, completion)
 	return true
 }

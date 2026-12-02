@@ -10,6 +10,7 @@ import (
 	"unicode/utf8"
 
 	"agentflow-platform/apps/api/internal/domain"
+	"agentflow-platform/apps/api/internal/eventcatalog"
 	"agentflow-platform/apps/api/internal/redaction"
 )
 
@@ -19,7 +20,7 @@ const outputCheckpointBytes = 16 * 1024
 type OutputCheckpointPayload domain.PartialOutput
 
 func (OutputCheckpointPayload) supports(t domain.RunEventType) bool {
-	return t == domain.EventModelOutputCheckpoint
+	return eventcatalog.MatchesPayloadSchema(t, "event.OutputCheckpointPayload")
 }
 
 // OutputRecorder coalesces display changes into the existing durable event

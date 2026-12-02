@@ -42,7 +42,7 @@ func TestRetrievalStagesCannotRewriteCandidateAuthority(t *testing.T) {
 			Metadata:    map[string]any{"bytes": []byte("original"), "strings": []string{"original"}},
 		}, Similarity: 0.9,
 	}}}
-	pipeline := NewRetrievalPipelineWithStages(store, mutatingReranker{}, mutatingGate{})
+	pipeline := newRetrievalPipeline(store, mutatingReranker{}, mutatingGate{})
 	response, err := pipeline.Search(context.Background(), domain.DocumentSearch{WorkspaceID: "workspace-1", Query: "AUTH-7F31", Limit: 1}, 1, Embedding{Vector: []float64{1}})
 	if err != nil {
 		t.Fatal(err)
@@ -110,7 +110,7 @@ func TestRetrievalRejectsInvalidStageDecisionsBeforeContextSelection(t *testing.
 				}
 				return result, err
 			})
-			response, err := NewRetrievalPipelineWithStages(storage, reranker, gate).Search(context.Background(), domain.DocumentSearch{Query: "AUTH-7F31"}, 2, Embedding{Vector: []float64{1}})
+			response, err := newRetrievalPipeline(storage, reranker, gate).Search(context.Background(), domain.DocumentSearch{Query: "AUTH-7F31"}, 2, Embedding{Vector: []float64{1}})
 			if err == nil || (!strings.Contains(err.Error(), "reranker") && !strings.Contains(err.Error(), "gate")) {
 				t.Fatalf("invalid stage result accepted: response=%#v err=%v", response, err)
 			}

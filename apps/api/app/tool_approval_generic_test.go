@@ -2,7 +2,6 @@ package app
 
 import (
 	"encoding/json"
-	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -12,7 +11,6 @@ import (
 	"testing"
 
 	"agentflow-platform/apps/api/internal/domain"
-	"agentflow-platform/apps/api/internal/testsupport/modelstream"
 )
 
 type configuredApprovalRun struct {
@@ -163,16 +161,6 @@ func (f *browserProvider) configuredApprovalResponse(w http.ResponseWriter, inpu
 	}
 	reasoning := "CONFIGURED_APPROVAL_PROTOCOL"
 	completion := browserCompletion(content, finish, calls, &reasoning)
-	if input.Stream {
-		stream, err := modelstream.Completion(completion)
-		if err != nil {
-			f.reject(w, err.Error())
-			return true
-		}
-		w.Header().Set("Content-Type", "text/event-stream")
-		fmt.Fprint(w, stream)
-	} else {
-		_ = json.NewEncoder(w).Encode(completion)
-	}
+	f.writeCompletion(w, input.Stream, completion)
 	return true
 }

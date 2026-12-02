@@ -67,6 +67,11 @@ func DefinitionFor(eventType domain.RunEventType) (Definition, bool) {
 	return definition, ok
 }
 
+func MatchesPayloadSchema(eventType domain.RunEventType, schema string) bool {
+	definition, ok := registry[eventType]
+	return ok && definition.PayloadSchema == schema
+}
+
 func Definitions() []Definition {
 	items := make([]Definition, 0, len(registry))
 	for _, definition := range registry {
@@ -152,14 +157,14 @@ func buildRegistry() map[domain.RunEventType]Definition {
 	stage := ScopeContract{Stage: ScopeRequired, Turn: ScopeOptional}
 	turn := ScopeContract{Stage: ScopeOptional, Turn: ScopeRequired}
 	owner := ScopeContract{Stage: ScopeOptional, Turn: ScopeOptional, Owner: ScopeRequired}
-	add := func(types []domain.RunEventType, durability Durability, scope ScopeContract, payloadSchema string, lifecycle LifecycleContract, consumers ...string) {
+	add := func(types []domain.RunEventType, durability Durability, scope ScopeContract, producer, payloadSchema string, lifecycle LifecycleContract, consumers ...string) {
 		for _, eventType := range types {
 			if _, exists := items[eventType]; exists {
 				panic(fmt.Sprintf("duplicate run event registration: %s", eventType))
 			}
 			items[eventType] = Definition{
 				Type: eventType, Durability: durability, SchemaVersion: domain.CurrentRunEventSchemaVersion,
-				Scope: scope, Producer: producerFor(eventType), PayloadSchema: payloadSchema,
+				Scope: scope, Producer: producer, PayloadSchema: payloadSchema,
 				Lifecycle: lifecycle, Consumers: append([]string(nil), consumers...),
 			}
 		}
@@ -173,124 +178,72 @@ func buildRegistry() map[domain.RunEventType]Definition {
 	}
 	none := LifecycleContract{Role: LifecycleNone}
 
-	add([]domain.RunEventType{domain.EventRunCreated}, DurableFact, optional, "event.RunStatusPayload", start("run"), "run_projection", "replay")
+	add([]domain.RunEventType{domain.EventRunCreated}, DurableFact, optional, "agent/httpapi", "event.RunStatusPayload", start("run"), "run_projection", "replay")
 	add([]domain.RunEventType{domain.EventRunStarted, domain.EventRunWaitingForUser,
-		domain.EventRunResumed, domain.EventRunCancelRequested}, DurableFact, optional, "event.RunStatusPayload", transition("run"), "run_projection", "replay")
-	add([]domain.RunEventType{domain.EventRunRevisionRequested}, DurableFact, optional, "event.TracePayload", transition("run"), "run_projection", "replay")
-	add([]domain.RunEventType{domain.EventRunCanceled, domain.EventRunCompleted, domain.EventRunFailed}, DurableFact, optional, "event.RunStatusPayload", terminal("run", domain.EventRunCreated), "run_projection", "replay")
-	add([]domain.RunEventType{domain.EventClarificationAnswered}, DurableFact, optional, "event.TracePayload", none, "replay", "live_ui")
-	add([]domain.RunEventType{domain.EventToolApprovalRequested, domain.EventToolApprovalDecided, domain.EventToolApprovalConsumed}, DurableFact, turn, "event.TracePayload", none, "replay", "live_ui")
-	add([]domain.RunEventType{domain.EventRunProgress}, LiveOnly, optional, "event.RunProgressPayload", none, "live_ui")
-	add([]domain.RunEventType{domain.EventPlanRecorded}, DurableFact, optional, "event.PlanPayload", none, "planning", "replay")
-	add([]domain.RunEventType{domain.EventAgentSelectionDecided}, DurableFact, stage, "event.AgentSelectionPayload", none, "replay")
+		domain.EventRunResumed, domain.EventRunCancelRequested}, DurableFact, optional, "agent/httpapi", "event.RunStatusPayload", transition("run"), "run_projection", "replay")
+	add([]domain.RunEventType{domain.EventRunRevisionRequested}, DurableFact, optional, "verification", "event.TracePayload", transition("run"), "run_projection", "replay")
+	add([]domain.RunEventType{domain.EventRunCanceled, domain.EventRunCompleted, domain.EventRunFailed}, DurableFact, optional, "agent/httpapi", "event.RunStatusPayload", terminal("run", domain.EventRunCreated), "run_projection", "replay")
+	add([]domain.RunEventType{domain.EventClarificationAnswered}, DurableFact, optional, "clarification", "event.TracePayload", none, "replay", "live_ui")
+	add([]domain.RunEventType{domain.EventToolApprovalRequested, domain.EventToolApprovalDecided, domain.EventToolApprovalConsumed}, DurableFact, turn, "approval", "event.TracePayload", none, "replay", "live_ui")
+	add([]domain.RunEventType{domain.EventRunProgress}, LiveOnly, optional, "agent/httpapi", "event.RunProgressPayload", none, "live_ui")
+	add([]domain.RunEventType{domain.EventPlanRecorded}, DurableFact, optional, "app/runcompletion", "event.PlanPayload", none, "planning", "replay")
+	add([]domain.RunEventType{domain.EventAgentSelectionDecided}, DurableFact, stage, "agent/router", "event.AgentSelectionPayload", none, "replay")
 
-	add([]domain.RunEventType{domain.EventStageStarted}, DurableFact, stage, "event.StagePayload", start("stage"), "run_projection", "replay")
-	add([]domain.RunEventType{domain.EventStageCompleted, domain.EventStageFailed, domain.EventStageCanceled}, DurableFact, stage, "event.StagePayload", terminal("stage", domain.EventStageStarted), "run_projection", "replay")
-	add([]domain.RunEventType{domain.EventTurnStarted}, DurableFact, turn, "event.TracePayload", start("turn"), "run_projection", "replay")
-	add([]domain.RunEventType{domain.EventTurnCompleted, domain.EventTurnFailed, domain.EventTurnCanceled}, DurableFact, turn, "event.TracePayload", terminal("turn", domain.EventTurnStarted), "run_projection", "replay")
-	add([]domain.RunEventType{domain.EventModelStarted}, DurableFact, optional, "event.ModelPayload", start("model"), "run_projection", "request_capture", "replay")
-	add([]domain.RunEventType{domain.EventModelCompleted, domain.EventModelFailed}, DurableFact, optional, "event.ModelPayload", terminal("model", domain.EventModelStarted), "run_projection", "replay")
-	add([]domain.RunEventType{domain.EventModelDelta}, LiveOnly, optional, "event.ModelPayload", none, "live_ui")
-	add([]domain.RunEventType{domain.EventModelOutputCheckpoint}, DurableFact, turn, "event.OutputCheckpointPayload", none, "output_projection", "live_ui", "replay")
-	add([]domain.RunEventType{domain.EventModelReasoning}, DurableFact, turn, "event.ModelReasoningPayload", none, "live_ui", "message_projection", "replay")
-	add([]domain.RunEventType{domain.EventModelReasoningDelta}, LiveOnly, turn, "event.ModelReasoningPayload", none, "live_ui")
-	add([]domain.RunEventType{domain.EventModelRouteDecided}, DurableFact, optional, "event.ModelRouteDecisionPayload", transition("model"), "request_capture", "replay")
-	add([]domain.RunEventType{domain.EventModelRequestPrepared}, DurableFact, optional, "event.ModelRequestPreparedPayload", transition("model"), "request_capture", "replay")
-	add([]domain.RunEventType{domain.EventModelAttemptFinished}, DurableFact, optional, "event.ModelAttemptFinishedPayload", none, "request_capture", "replay")
+	add([]domain.RunEventType{domain.EventStageStarted}, DurableFact, stage, "agent/turn", "event.StagePayload", start("stage"), "run_projection", "replay")
+	add([]domain.RunEventType{domain.EventStageCompleted, domain.EventStageFailed, domain.EventStageCanceled}, DurableFact, stage, "agent/turn", "event.StagePayload", terminal("stage", domain.EventStageStarted), "run_projection", "replay")
+	add([]domain.RunEventType{domain.EventTurnStarted}, DurableFact, turn, "agent/turn", "event.TracePayload", start("turn"), "run_projection", "replay")
+	add([]domain.RunEventType{domain.EventTurnCompleted, domain.EventTurnFailed, domain.EventTurnCanceled}, DurableFact, turn, "agent/turn", "event.TracePayload", terminal("turn", domain.EventTurnStarted), "run_projection", "replay")
+	add([]domain.RunEventType{domain.EventModelStarted}, DurableFact, optional, "agent/turn", "event.ModelPayload", start("model"), "run_projection", "request_capture", "replay")
+	add([]domain.RunEventType{domain.EventModelCompleted, domain.EventModelFailed}, DurableFact, optional, "agent/turn", "event.ModelPayload", terminal("model", domain.EventModelStarted), "run_projection", "replay")
+	add([]domain.RunEventType{domain.EventModelDelta}, LiveOnly, optional, "agent/turn", "event.ModelPayload", none, "live_ui")
+	add([]domain.RunEventType{domain.EventModelOutputCheckpoint}, DurableFact, turn, "agent/turn", "event.OutputCheckpointPayload", none, "output_projection", "live_ui", "replay")
+	add([]domain.RunEventType{domain.EventModelReasoning}, DurableFact, turn, "agent/turn", "event.ModelReasoningPayload", none, "live_ui", "message_projection", "replay")
+	add([]domain.RunEventType{domain.EventModelReasoningDelta}, LiveOnly, turn, "agent/turn", "event.ModelReasoningPayload", none, "live_ui")
+	add([]domain.RunEventType{domain.EventModelRouteDecided}, DurableFact, optional, "agent/modelrouting", "event.ModelRouteDecisionPayload", transition("model"), "request_capture", "replay")
+	add([]domain.RunEventType{domain.EventModelRequestPrepared}, DurableFact, optional, "requestcapture/contextassembly", "event.ModelRequestPreparedPayload", transition("model"), "request_capture", "replay")
+	add([]domain.RunEventType{domain.EventModelAttemptFinished}, DurableFact, optional, "requestcapture/contextassembly", "event.ModelAttemptFinishedPayload", none, "request_capture", "replay")
 
-	add([]domain.RunEventType{domain.EventContextAssembled}, DurableFact, optional, "event.ContextAssembledPayload", none, "request_capture", "replay")
-	add([]domain.RunEventType{domain.EventCompactionStarted}, DurableFact, optional, "event.ContextCompactionPayload", start("compaction"), "replay")
-	add([]domain.RunEventType{domain.EventCompactionCompleted}, DurableFact, optional, "event.ContextCompactionPayload", terminal("compaction", domain.EventCompactionStarted), "replay")
-	add([]domain.RunEventType{domain.EventCompactionFailed}, DurableFact, optional, "event.ContextCompactionPayload", terminal("compaction", domain.EventCompactionStarted), "run_projection", "replay")
+	add([]domain.RunEventType{domain.EventContextAssembled}, DurableFact, optional, "requestcapture/contextassembly", "event.ContextAssembledPayload", none, "request_capture", "replay")
+	add([]domain.RunEventType{domain.EventCompactionStarted}, DurableFact, optional, "contextcompaction", "event.ContextCompactionPayload", start("compaction"), "replay")
+	add([]domain.RunEventType{domain.EventCompactionCompleted}, DurableFact, optional, "contextcompaction", "event.ContextCompactionPayload", terminal("compaction", domain.EventCompactionStarted), "replay")
+	add([]domain.RunEventType{domain.EventCompactionFailed}, DurableFact, optional, "contextcompaction", "event.ContextCompactionPayload", terminal("compaction", domain.EventCompactionStarted), "run_projection", "replay")
 
-	add([]domain.RunEventType{domain.EventToolStarted}, DurableFact, optional, "event.ToolPayload", start("tool"), "run_projection", "replay")
-	add([]domain.RunEventType{domain.EventToolProgress}, DurableFact, turn, "event.ToolExecutionProgressPayload", none, "run_projection", "replay")
-	add([]domain.RunEventType{domain.EventToolCompleted, domain.EventToolFailed}, DurableFact, optional, "event.ToolPayload", terminal("tool", domain.EventToolStarted), "run_projection", "replay")
-	add([]domain.RunEventType{domain.EventToolPolicyEvaluated}, DurableFact, optional, "event.ToolPolicyPayload", none, "tool_policy", "replay")
-	add([]domain.RunEventType{domain.EventToolDiscoveryUpdated}, DurableFact, turn, "event.ToolDiscoveryPayload", none, "tool_discovery", "replay")
-	add([]domain.RunEventType{domain.EventToolGuardWarned, domain.EventToolGuardBlocked}, DurableFact, optional, "event.ToolProgressPayload", none, "tool_progress_guard", "replay")
-	add([]domain.RunEventType{domain.EventTurnNoProgress}, DurableFact, turn, "event.ToolProgressPayload", transition("turn"), "tool_progress_guard", "replay")
-	add([]domain.RunEventType{domain.EventToolResultPersisted, domain.EventArtifactRead, domain.EventArtifactExpired}, DurableFact, optional, "event.ToolArtifactPayload", none, "artifact_governance", "replay")
-	add([]domain.RunEventType{domain.EventToolEffectReconciliationStarted, domain.EventToolEffectReconciled, domain.EventToolEffectReconciliationFailed}, DurableFact, owner, "event.ToolEffectReconciliationPayload", none, "tool_reconciliation", "replay")
-	add([]domain.RunEventType{domain.EventRetrievalStarted}, DurableFact, optional, "event.RetrievalPayload", start("retrieval"), "replay")
-	add([]domain.RunEventType{domain.EventRetrievalCompleted}, DurableFact, optional, "event.RetrievalPayload", terminal("retrieval", domain.EventRetrievalStarted), "replay")
-	add([]domain.RunEventType{domain.EventRetrievalFailed}, DurableFact, optional, "event.RetrievalPayload", terminal("retrieval", domain.EventRetrievalStarted), "run_projection", "replay")
-	add([]domain.RunEventType{domain.EventHistorySearchStarted}, DurableFact, optional, "event.SessionHistorySearchPayload", start("history_search"), "replay")
-	add([]domain.RunEventType{domain.EventHistorySearchCompleted}, DurableFact, optional, "event.SessionHistorySearchPayload", terminal("history_search", domain.EventHistorySearchStarted), "replay")
-	add([]domain.RunEventType{domain.EventHistorySearchFailed}, DurableFact, optional, "event.SessionHistorySearchPayload", terminal("history_search", domain.EventHistorySearchStarted), "run_projection", "replay")
+	add([]domain.RunEventType{domain.EventToolStarted}, DurableFact, optional, "tools", "event.ToolPayload", start("tool"), "run_projection", "replay")
+	add([]domain.RunEventType{domain.EventToolProgress}, DurableFact, turn, "tools", "event.ToolExecutionProgressPayload", none, "run_projection", "replay")
+	add([]domain.RunEventType{domain.EventToolCompleted, domain.EventToolFailed}, DurableFact, optional, "tools", "event.ToolPayload", terminal("tool", domain.EventToolStarted), "run_projection", "replay")
+	add([]domain.RunEventType{domain.EventToolPolicyEvaluated}, DurableFact, optional, "tools", "event.ToolPolicyPayload", none, "tool_policy", "replay")
+	add([]domain.RunEventType{domain.EventToolDiscoveryUpdated}, DurableFact, turn, "agent/toolloop", "event.ToolDiscoveryPayload", none, "tool_discovery", "replay")
+	add([]domain.RunEventType{domain.EventToolGuardWarned, domain.EventToolGuardBlocked}, DurableFact, optional, "tools", "event.ToolProgressPayload", none, "tool_progress_guard", "replay")
+	add([]domain.RunEventType{domain.EventTurnNoProgress}, DurableFact, turn, "tools", "event.ToolProgressPayload", transition("turn"), "tool_progress_guard", "replay")
+	add([]domain.RunEventType{domain.EventToolResultPersisted, domain.EventArtifactRead, domain.EventArtifactExpired}, DurableFact, optional, "tools", "event.ToolArtifactPayload", none, "artifact_governance", "replay")
+	add([]domain.RunEventType{domain.EventToolEffectReconciliationStarted, domain.EventToolEffectReconciled, domain.EventToolEffectReconciliationFailed}, DurableFact, owner, "tools", "event.ToolEffectReconciliationPayload", none, "tool_reconciliation", "replay")
+	add([]domain.RunEventType{domain.EventRetrievalStarted}, DurableFact, optional, "agent/rag", "event.RetrievalPayload", start("retrieval"), "replay")
+	add([]domain.RunEventType{domain.EventRetrievalCompleted}, DurableFact, optional, "agent/rag", "event.RetrievalPayload", terminal("retrieval", domain.EventRetrievalStarted), "replay")
+	add([]domain.RunEventType{domain.EventRetrievalFailed}, DurableFact, optional, "agent/rag", "event.RetrievalPayload", terminal("retrieval", domain.EventRetrievalStarted), "run_projection", "replay")
+	add([]domain.RunEventType{domain.EventHistorySearchStarted}, DurableFact, optional, "sessionhistory", "event.SessionHistorySearchPayload", start("history_search"), "replay")
+	add([]domain.RunEventType{domain.EventHistorySearchCompleted}, DurableFact, optional, "sessionhistory", "event.SessionHistorySearchPayload", terminal("history_search", domain.EventHistorySearchStarted), "replay")
+	add([]domain.RunEventType{domain.EventHistorySearchFailed}, DurableFact, optional, "sessionhistory", "event.SessionHistorySearchPayload", terminal("history_search", domain.EventHistorySearchStarted), "run_projection", "replay")
 
-	add([]domain.RunEventType{domain.EventTaskStateUpdated}, DurableFact, optional, "event.TaskStatePayload", none, "replay")
-	add([]domain.RunEventType{domain.EventCitationResolved}, DurableFact, optional, "event.TracePayload", none, "replay")
-	add([]domain.RunEventType{domain.EventMemoryCandidateProposed}, DurableFact, optional, "event.MemoryCandidatePayload", start("memory_candidate"), "replay")
-	add([]domain.RunEventType{domain.EventMemoryCandidateAccepted, domain.EventMemoryCandidateRejected}, DurableFact, optional, "event.MemoryCandidatePayload", terminal("memory_candidate", domain.EventMemoryCandidateProposed), "replay")
-	add([]domain.RunEventType{domain.EventMemoryCandidateFailed}, DurableFact, optional, "event.MemoryCandidatePayload", none, "run_projection", "replay")
-	add([]domain.RunEventType{domain.EventMemoryRecallFailed}, DurableFact, optional, "event.TracePayload", none, "run_projection", "replay")
-	add([]domain.RunEventType{domain.EventMemorySyncRequested}, DurableFact, optional, "event.TracePayload", start("memory_sync"), "replay")
-	add([]domain.RunEventType{domain.EventMemorySyncRejected}, DurableFact, optional, "event.TracePayload", none, "run_projection", "replay")
-	add([]domain.RunEventType{domain.EventMemorySyncCompleted}, DurableFact, optional, "event.TracePayload", terminal("memory_sync", domain.EventMemorySyncRequested), "replay")
-	add([]domain.RunEventType{domain.EventMemorySyncFailed}, DurableFact, optional, "event.TracePayload", terminal("memory_sync", domain.EventMemorySyncRequested), "run_projection", "replay")
+	add([]domain.RunEventType{domain.EventTaskStateUpdated}, DurableFact, optional, "taskstate", "event.TaskStatePayload", none, "replay")
+	add([]domain.RunEventType{domain.EventCitationResolved}, DurableFact, optional, "agent/rag", "event.TracePayload", none, "replay")
+	add([]domain.RunEventType{domain.EventMemoryCandidateProposed}, DurableFact, optional, "memory", "event.MemoryCandidatePayload", start("memory_candidate"), "replay")
+	add([]domain.RunEventType{domain.EventMemoryCandidateAccepted, domain.EventMemoryCandidateRejected}, DurableFact, optional, "memory", "event.MemoryCandidatePayload", terminal("memory_candidate", domain.EventMemoryCandidateProposed), "replay")
+	add([]domain.RunEventType{domain.EventMemoryCandidateFailed}, DurableFact, optional, "memory", "event.MemoryCandidatePayload", none, "run_projection", "replay")
+	add([]domain.RunEventType{domain.EventMemoryRecallFailed}, DurableFact, optional, "memory", "event.TracePayload", none, "run_projection", "replay")
+	add([]domain.RunEventType{domain.EventMemorySyncRequested}, DurableFact, optional, "memory", "event.TracePayload", start("memory_sync"), "replay")
+	add([]domain.RunEventType{domain.EventMemorySyncRejected}, DurableFact, optional, "memory", "event.TracePayload", none, "run_projection", "replay")
+	add([]domain.RunEventType{domain.EventMemorySyncCompleted}, DurableFact, optional, "memory", "event.TracePayload", terminal("memory_sync", domain.EventMemorySyncRequested), "replay")
+	add([]domain.RunEventType{domain.EventMemorySyncFailed}, DurableFact, optional, "memory", "event.TracePayload", terminal("memory_sync", domain.EventMemorySyncRequested), "run_projection", "replay")
 
-	add([]domain.RunEventType{domain.EventVerificationRequested}, DurableFact, optional, "event.TracePayload", start("verification_attempt"), "verification_evidence", "replay")
-	add([]domain.RunEventType{domain.EventVerificationStarted}, DurableFact, optional, "event.TracePayload", start("verifier"), "verification_evidence", "replay")
-	add([]domain.RunEventType{domain.EventVerificationPassed, domain.EventVerificationFailed, domain.EventVerificationBlocked}, DurableFact, optional, "event.TracePayload", terminal("verifier", domain.EventVerificationStarted), "verification_evidence", "replay")
-	add([]domain.RunEventType{domain.EventVerificationStale}, DurableFact, optional, "event.TracePayload", transition("verification_attempt"), "verification_evidence", "replay")
+	add([]domain.RunEventType{domain.EventVerificationRequested}, DurableFact, optional, "verification", "event.TracePayload", start("verification_attempt"), "verification_evidence", "replay")
+	add([]domain.RunEventType{domain.EventVerificationStarted}, DurableFact, optional, "verification", "event.TracePayload", start("verifier"), "verification_evidence", "replay")
+	add([]domain.RunEventType{domain.EventVerificationPassed, domain.EventVerificationFailed, domain.EventVerificationBlocked}, DurableFact, optional, "verification", "event.TracePayload", terminal("verifier", domain.EventVerificationStarted), "verification_evidence", "replay")
+	add([]domain.RunEventType{domain.EventVerificationStale}, DurableFact, optional, "verification", "event.TracePayload", transition("verification_attempt"), "verification_evidence", "replay")
 
-	add([]domain.RunEventType{domain.EventUsageRecorded}, DurableFact, optional, "event.UsagePayload", none, "usage_ledger", "replay")
-	add([]domain.RunEventType{domain.EventBudgetExceeded}, DurableFact, optional, "event.BudgetExceededPayload", none, "run_projection", "usage_ledger", "replay")
-	add([]domain.RunEventType{domain.EventCheckpointCaptured, domain.EventCheckpointRestored, domain.EventCheckpointStale}, DurableFact, stage, "event.TracePayload", transition("checkpoint"), "recovery", "replay")
-	add([]domain.RunEventType{domain.EventCompensationStarted}, DurableFact, stage, "event.TracePayload", start("compensation"), "recovery", "replay")
-	add([]domain.RunEventType{domain.EventCompensationCompleted, domain.EventCompensationFailed}, DurableFact, stage, "event.TracePayload", terminal("compensation", domain.EventCompensationStarted), "recovery", "replay")
+	add([]domain.RunEventType{domain.EventUsageRecorded}, DurableFact, optional, "budget", "event.UsagePayload", none, "usage_ledger", "replay")
+	add([]domain.RunEventType{domain.EventBudgetExceeded}, DurableFact, optional, "budget", "event.BudgetExceededPayload", none, "run_projection", "usage_ledger", "replay")
+	add([]domain.RunEventType{domain.EventCheckpointCaptured, domain.EventCheckpointRestored, domain.EventCheckpointStale}, DurableFact, stage, "checkpoint/recovery", "event.TracePayload", transition("checkpoint"), "recovery", "replay")
+	add([]domain.RunEventType{domain.EventCompensationStarted}, DurableFact, stage, "checkpoint/recovery", "event.TracePayload", start("compensation"), "recovery", "replay")
+	add([]domain.RunEventType{domain.EventCompensationCompleted, domain.EventCompensationFailed}, DurableFact, stage, "checkpoint/recovery", "event.TracePayload", terminal("compensation", domain.EventCompensationStarted), "recovery", "replay")
 	return items
-}
-
-func producerFor(eventType domain.RunEventType) string {
-	switch eventType {
-	case domain.EventPlanRecorded:
-		return "app/runcompletion"
-	case domain.EventClarificationAnswered:
-		return "clarification"
-	case domain.EventToolApprovalRequested, domain.EventToolApprovalDecided, domain.EventToolApprovalConsumed:
-		return "approval"
-	case domain.EventToolDiscoveryUpdated:
-		return "agent/toolloop"
-	case domain.EventAgentSelectionDecided:
-		return "agent/router"
-	case domain.EventStageStarted, domain.EventStageCompleted, domain.EventStageFailed, domain.EventStageCanceled,
-		domain.EventTurnStarted, domain.EventTurnCompleted, domain.EventTurnFailed, domain.EventTurnCanceled,
-		domain.EventModelStarted, domain.EventModelDelta, domain.EventModelOutputCheckpoint, domain.EventModelReasoning, domain.EventModelReasoningDelta, domain.EventModelCompleted, domain.EventModelFailed:
-		return "agent/turn"
-	case domain.EventModelRouteDecided:
-		return "agent/modelrouting"
-	case domain.EventModelRequestPrepared, domain.EventModelAttemptFinished, domain.EventContextAssembled:
-		return "requestcapture/contextassembly"
-	case domain.EventCompactionStarted, domain.EventCompactionCompleted, domain.EventCompactionFailed:
-		return "contextcompaction"
-	case domain.EventToolStarted, domain.EventToolProgress, domain.EventToolCompleted, domain.EventToolFailed, domain.EventToolPolicyEvaluated,
-		domain.EventToolGuardWarned, domain.EventToolGuardBlocked, domain.EventTurnNoProgress,
-		domain.EventToolResultPersisted, domain.EventArtifactRead, domain.EventArtifactExpired,
-		domain.EventToolEffectReconciliationStarted, domain.EventToolEffectReconciled, domain.EventToolEffectReconciliationFailed:
-		return "tools"
-	case domain.EventRetrievalStarted, domain.EventRetrievalCompleted, domain.EventRetrievalFailed,
-		domain.EventCitationResolved:
-		return "agent/rag"
-	case domain.EventHistorySearchStarted, domain.EventHistorySearchCompleted, domain.EventHistorySearchFailed:
-		return "sessionhistory"
-	case domain.EventTaskStateUpdated:
-		return "taskstate"
-	case domain.EventMemoryCandidateProposed, domain.EventMemoryCandidateAccepted, domain.EventMemoryCandidateRejected,
-		domain.EventMemoryCandidateFailed, domain.EventMemoryRecallFailed,
-		domain.EventMemorySyncRequested, domain.EventMemorySyncRejected, domain.EventMemorySyncCompleted, domain.EventMemorySyncFailed:
-		return "memory"
-	case domain.EventVerificationRequested, domain.EventVerificationStarted, domain.EventVerificationPassed,
-		domain.EventVerificationFailed, domain.EventVerificationBlocked, domain.EventVerificationStale,
-		domain.EventRunRevisionRequested:
-		return "verification"
-	case domain.EventUsageRecorded, domain.EventBudgetExceeded:
-		return "budget"
-	case domain.EventCheckpointCaptured, domain.EventCheckpointRestored, domain.EventCheckpointStale,
-		domain.EventCompensationStarted, domain.EventCompensationCompleted, domain.EventCompensationFailed:
-		return "checkpoint/recovery"
-	default:
-		return "agent/httpapi"
-	}
 }

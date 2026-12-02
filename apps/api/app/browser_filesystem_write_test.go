@@ -5,8 +5,6 @@ import (
 	"fmt"
 	"net/http"
 	"strings"
-
-	"agentflow-platform/apps/api/internal/testsupport/modelstream"
 )
 
 func (f *browserProvider) filesystemWriteResponse(w http.ResponseWriter, input browserModelRequest) bool {
@@ -108,16 +106,6 @@ func (f *browserProvider) filesystemWriteResponse(w http.ResponseWriter, input b
 		content = `{"decision":"stop","reason":"report verified","final_answer":"Report saved and verified."}`
 	}
 	completion := browserCompletion(content, reason, calls, nil)
-	if input.Stream {
-		stream, err := modelstream.Completion(completion)
-		if err != nil {
-			f.reject(w, err.Error())
-			return true
-		}
-		w.Header().Set("Content-Type", "text/event-stream")
-		fmt.Fprint(w, stream)
-	} else {
-		json.NewEncoder(w).Encode(completion)
-	}
+	f.writeCompletion(w, input.Stream, completion)
 	return true
 }

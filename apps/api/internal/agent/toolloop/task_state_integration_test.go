@@ -94,7 +94,7 @@ func TestMultiRoundTaskStateWriteUsesRealStageOrTurnIdentity(t *testing.T) {
 			if result.Error != nil || !result.Replayed {
 				t.Fatalf("committed call did not replay: %#v", result)
 			}
-			if revisions, err := service.ListRevisions(f.run.ConversationID); err != nil || len(revisions) != 2 {
+			if revisions, err := f.store.ListTaskStateRevisions(f.run.ConversationID); err != nil || len(revisions) != 2 {
 				t.Fatalf("replay appended a revision: count=%d err=%v", len(revisions), err)
 			}
 			request.CallID = "different-stale-call"

@@ -164,16 +164,7 @@ func listInputs(ctx context.Context, tx *sql.Tx, conversation string) ([]domain.
 	if err != nil {
 		return nil, err
 	}
-	defer rows.Close()
-	items := []domain.RunInput{}
-	for rows.Next() {
-		item, err := scanInput(rows)
-		if err != nil {
-			return nil, err
-		}
-		items = append(items, item)
-	}
-	return items, rows.Err()
+	return collectRows(rows, scanInput)
 }
 
 func (s *PostgresStore) ListRunInputs(ctx context.Context, owner, workspace, conversation string) ([]domain.RunInput, error) {

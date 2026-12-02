@@ -1,15 +1,12 @@
 package app
 
 import (
-	"encoding/json"
 	"fmt"
 	"net/http"
 	"os"
 	"path/filepath"
 	"strings"
 	"testing"
-
-	"agentflow-platform/apps/api/internal/testsupport/modelstream"
 )
 
 func browserSkillPolicyPackages(t *testing.T, root string) {
@@ -98,16 +95,6 @@ func (f *browserProvider) skillPolicyResponse(w http.ResponseWriter, input brows
 		content = `{"decision":"stop","reason":"review done","final_answer":"Review includes verified facts and open questions."}`
 	}
 	response := browserCompletion(content, reason, calls, nil)
-	if input.Stream {
-		stream, err := modelstream.Completion(response)
-		if err != nil {
-			f.reject(w, err.Error())
-			return true
-		}
-		w.Header().Set("Content-Type", "text/event-stream")
-		fmt.Fprint(w, stream)
-	} else {
-		json.NewEncoder(w).Encode(response)
-	}
+	f.writeCompletion(w, input.Stream, response)
 	return true
 }

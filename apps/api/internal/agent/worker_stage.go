@@ -18,15 +18,10 @@ const workerHandoffMaxCharacters = 4000
 // second Run: the selected agent receives only the explicit task, its frozen
 // tool allowlist, and explicitly retrieved memory/knowledge.
 func (r *Runtime) runWorkerStage(ctx context.Context, events chan<- domain.RunEvent, prepared PreparedCollaborationRun, catalog *tool.Catalog, input string, query retrievalQuery) (string, error) {
-	step, err := r.store.CreateCollaborationStep(domain.CollaborationStep{
-		RunID: prepared.Run.ID, ConversationID: prepared.Run.ConversationID, Role: "worker",
-		AgentID: prepared.WorkerAgent.ID, Status: domain.CollaborationStepRunning, Input: input,
+	step, err := r.startStage(ctx, events, prepared.Run, domain.CollaborationStep{
+		Role: "worker", AgentID: prepared.WorkerAgent.ID, Input: input,
 	})
 	if err != nil {
-		return "", err
-	}
-	emitCollaborationEvent(events, liveStageEvent(step))
-	if err := r.publishStage(ctx, step, domain.EventStageStarted); err != nil {
 		return "", err
 	}
 

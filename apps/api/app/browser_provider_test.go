@@ -136,6 +136,12 @@ func (f *browserProvider) reject(w http.ResponseWriter, message string) {
 	_ = json.NewEncoder(w).Encode(map[string]any{"error": map[string]string{"message": message, "code": "invalid_request_error"}})
 }
 
+func (f *browserProvider) writeCompletion(w http.ResponseWriter, stream bool, response map[string]any) {
+	if err := modelstream.WriteCompletion(w, stream, response); err != nil {
+		f.reject(w, err.Error())
+	}
+}
+
 func (f *browserProvider) respond(w http.ResponseWriter, r *http.Request) {
 	gate := f.currentGate()
 	if r.URL.Path == "/rerank" {
@@ -268,9 +274,7 @@ func (f *browserProvider) respond(w http.ResponseWriter, r *http.Request) {
 	}
 	// A planner owns only the clarification capability, never a worker fixture task.
 	if input.Stream && len(input.Tools) == 1 && input.Tools[0].Function.Name == "request_user_input" {
-		stream, _ := modelstream.Completion(browserCompletion("Plan: execute the requested task, review the evidence, and report the result.", "stop", nil, nil))
-		w.Header().Set("Content-Type", "text/event-stream")
-		fmt.Fprint(w, stream)
+		f.writeCompletion(w, true, browserCompletion("Plan: execute the requested task, review the evidence, and report the result.", "stop", nil, nil))
 		return
 	}
 	if strings.Contains(currentTask, "provider-failure") {
@@ -580,17 +584,7 @@ func (f *browserProvider) respond(w http.ResponseWriter, r *http.Request) {
 		}
 		response["usage"] = usage
 	}
-	if input.Stream {
-		stream, err := modelstream.Completion(response)
-		if err != nil {
-			f.reject(w, err.Error())
-			return
-		}
-		w.Header().Set("Content-Type", "text/event-stream")
-		fmt.Fprint(w, stream)
-	} else {
-		_ = json.NewEncoder(w).Encode(response)
-	}
+	f.writeCompletion(w, input.Stream, response)
 }
 
 func browserCompletion(content, reason string, calls []any, reasoning *string) map[string]any {

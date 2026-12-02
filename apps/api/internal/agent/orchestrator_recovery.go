@@ -11,11 +11,7 @@ import (
 )
 
 func (r *Runtime) ResumeRecoverableCollaboration(ctx context.Context, runID string) (<-chan domain.RunEvent, <-chan error) {
-	events := make(chan domain.RunEvent)
-	errs := make(chan error, 1)
-	go func() {
-		defer close(events)
-		defer close(errs)
+	return streamRunEvents(func(events chan<- domain.RunEvent, errs chan<- error) {
 		run, ok, err := r.store.GetRun(strings.TrimSpace(runID))
 		if err != nil {
 			errs <- rejectRecovery(err)
@@ -74,13 +70,9 @@ func (r *Runtime) ResumeRecoverableCollaboration(ctx context.Context, runID stri
 			errs <- rejectRecovery(err)
 			return
 		}
-		run, err = r.transitionRun(run, domain.RunRunning, domain.EventRunResumed, "", nil)
+		run, err = r.restoreRecoverableRun(executionCtx, run)
 		if err != nil {
 			errs <- err
-			return
-		}
-		if _, err := r.checkpoints.RestoreRun(executionCtx, run); err != nil {
-			errs <- fmt.Errorf("restore durable checkpoints: %w", err)
 			return
 		}
 		events <- liveRunEvent(run)
@@ -88,8 +80,7 @@ func (r *Runtime) ResumeRecoverableCollaboration(ctx context.Context, runID stri
 		if err := r.runCollaborationTail(executionCtx, events, prepared, restored.catalog, task, planner.Output, reason, steps); err != nil {
 			errs <- err
 		}
-	}()
-	return events, errs
+	})
 }
 
 func (r *Runtime) persistedSelectionReason(runID string, router domain.CollaborationStep) (string, error) {

@@ -1,12 +1,9 @@
 package app
 
 import (
-	"encoding/json"
 	"fmt"
 	"net/http"
 	"strings"
-
-	"agentflow-platform/apps/api/internal/testsupport/modelstream"
 )
 
 func (f *browserProvider) structuredOutputResponse(w http.ResponseWriter, input browserModelRequest) bool {
@@ -72,16 +69,6 @@ func (f *browserProvider) structuredOutputResponse(w http.ResponseWriter, input 
 	if constrained && strings.Contains(input.currentTask(), "-refusal") {
 		response["choices"].([]any)[0].(map[string]any)["message"].(map[string]any)["refusal"] = "Request refused by fixture policy"
 	}
-	if input.Stream {
-		stream, err := modelstream.Completion(response)
-		if err != nil {
-			f.reject(w, err.Error())
-			return true
-		}
-		w.Header().Set("Content-Type", "text/event-stream")
-		fmt.Fprint(w, stream)
-	} else {
-		_ = json.NewEncoder(w).Encode(response)
-	}
+	f.writeCompletion(w, input.Stream, response)
 	return true
 }

@@ -12,7 +12,6 @@ import (
 	"agentflow-platform/apps/api/internal/config"
 	"agentflow-platform/apps/api/internal/identity"
 	"agentflow-platform/apps/api/internal/store"
-	"agentflow-platform/apps/api/internal/testsupport/modelstream"
 	"agentflow-platform/apps/api/internal/tool"
 	"agentflow-platform/apps/api/internal/tool/filesystem"
 	"agentflow-platform/apps/api/internal/tool/policy"
@@ -114,16 +113,6 @@ func (f *browserProvider) filesystemResponse(w http.ResponseWriter, input browse
 		content = `{"decision":"stop","reason":"file evidence captured","final_answer":"Filesystem evidence confirmed."}`
 	}
 	completion := browserCompletion(content, reason, calls, nil)
-	if input.Stream {
-		stream, err := modelstream.Completion(completion)
-		if err != nil {
-			f.reject(w, err.Error())
-			return true
-		}
-		w.Header().Set("Content-Type", "text/event-stream")
-		fmt.Fprint(w, stream)
-	} else {
-		json.NewEncoder(w).Encode(completion)
-	}
+	f.writeCompletion(w, input.Stream, completion)
 	return true
 }

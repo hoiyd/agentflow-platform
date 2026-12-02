@@ -4,7 +4,6 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
-	"fmt"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -90,12 +89,8 @@ func TestScopedProjectGuidanceProductionLifecycle(t *testing.T) {
 			content, reason = "", "tool_calls"
 		}
 		completion := browserCompletion(content, reason, calls, nil)
-		if input.Stream {
-			stream, _ := modelstream.Completion(completion)
-			w.Header().Set("Content-Type", "text/event-stream")
-			fmt.Fprint(w, stream)
-		} else {
-			_ = json.NewEncoder(w).Encode(completion)
+		if err := modelstream.WriteCompletion(w, input.Stream, completion); err != nil {
+			http.Error(w, err.Error(), http.StatusInternalServerError)
 		}
 	}))
 	t.Cleanup(model.Close)

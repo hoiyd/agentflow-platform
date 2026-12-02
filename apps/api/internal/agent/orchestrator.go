@@ -131,31 +131,16 @@ func (r *Runtime) PrepareCollaborationRunWithContract(ctx context.Context, agent
 	if len(owned) > 0 {
 		agents = owned
 	}
-	snapshot, err := r.captureRuntimeSnapshot(ChatModeMultiAgent, agent, agents)
+	prepared, err := r.prepareRun(ctx, ChatModeMultiAgent, agent, agents, conversationID, contract)
 	if err != nil {
 		return PreparedCollaborationRun{}, err
 	}
-	agent = restoreAgent(snapshot.Agent)
-	run, err := r.createRun(ctx, agent.ID, conversationID, snapshot, contract)
-	if err != nil {
-		return PreparedCollaborationRun{}, err
-	}
-	agent = restoreAgent(run.RuntimeSnapshot.Agent)
-	run, err = r.startRun(run)
-	if err != nil {
-		return PreparedCollaborationRun{}, err
-	}
-	log.Printf("collaboration_prepare run_id=%s initial_agent_id=%s requested_agent_id=%q", run.ID, agent.ID, strings.TrimSpace(agentID))
-	return PreparedCollaborationRun{WorkerAgent: agent, Run: run}, nil
+	log.Printf("collaboration_prepare run_id=%s initial_agent_id=%s requested_agent_id=%q", prepared.Run.ID, prepared.Agent.ID, strings.TrimSpace(agentID))
+	return PreparedCollaborationRun{WorkerAgent: prepared.Agent, Run: prepared.Run}, nil
 }
 
 func (r *Runtime) RunCollaboration(ctx context.Context, prepared PreparedCollaborationRun, task string) (<-chan domain.RunEvent, <-chan error) {
-	events := make(chan domain.RunEvent)
-	errs := make(chan error, 1)
-
-	go func() {
-		defer close(events)
-		defer close(errs)
+	return streamRunEvents(func(events chan<- domain.RunEvent, errs chan<- error) {
 		executionCtx, releaseCancellation := r.bindRunCancellation(ctx, prepared.Run.ID)
 		defer releaseCancellation()
 
@@ -169,20 +154,12 @@ func (r *Runtime) RunCollaboration(ctx context.Context, prepared PreparedCollabo
 			errs <- err
 			return
 		}
-	}()
-
-	return events, errs
+	})
 }
 
 func (r *Runtime) ContinueCollaboration(ctx context.Context, runID string, plan string, requirements domain.AgentRoutingRequirements) (<-chan domain.RunEvent, <-chan error) {
 	requirements = domain.NormalizeAgentRoutingRequirements(requirements)
-	events := make(chan domain.RunEvent)
-	errs := make(chan error, 1)
-
-	go func() {
-		defer close(events)
-		defer close(errs)
-
+	return streamRunEvents(func(events chan<- domain.RunEvent, errs chan<- error) {
 		run, ok, err := r.store.GetRun(strings.TrimSpace(runID))
 		if err != nil {
 			errs <- rejectRecovery(err)
@@ -301,9 +278,7 @@ func (r *Runtime) ContinueCollaboration(ctx context.Context, runID string, plan 
 			errs <- err
 			return
 		}
-	}()
-
-	return events, errs
+	})
 }
 
 func NormalizeChatMode(mode string) string {

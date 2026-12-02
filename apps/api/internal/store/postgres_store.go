@@ -66,6 +66,30 @@ type scanner interface {
 	Scan(dest ...any) error
 }
 
+func optionalRow[T any](item T, err error) (T, bool, error) {
+	if err != nil {
+		var zero T
+		if errors.Is(err, sql.ErrNoRows) {
+			return zero, false, nil
+		}
+		return zero, false, err
+	}
+	return item, true, nil
+}
+
+func collectRows[T any](rows *sql.Rows, scan func(scanner) (T, error)) ([]T, error) {
+	defer rows.Close()
+	items := []T{}
+	for rows.Next() {
+		item, err := scan(rows)
+		if err != nil {
+			return nil, err
+		}
+		items = append(items, item)
+	}
+	return items, rows.Err()
+}
+
 func nullString(value string) any {
 	if strings.TrimSpace(value) == "" {
 		return nil

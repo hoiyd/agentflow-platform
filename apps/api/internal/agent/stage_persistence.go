@@ -9,6 +9,16 @@ import (
 	"agentflow-platform/apps/api/internal/domain"
 )
 
+func (r *Runtime) startStage(ctx context.Context, events chan<- domain.RunEvent, run domain.Run, stage domain.CollaborationStep) (domain.CollaborationStep, error) {
+	stage.RunID, stage.ConversationID, stage.Status = run.ID, run.ConversationID, domain.CollaborationStepRunning
+	stage, err := r.store.CreateCollaborationStep(stage)
+	if err != nil {
+		return stage, err
+	}
+	emitCollaborationEvent(events, liveStageEvent(stage))
+	return stage, r.publishStage(ctx, stage, domain.EventStageStarted)
+}
+
 func (r *Runtime) completeStage(ctx context.Context, stageID, output string, events chan<- domain.RunEvent) (domain.CollaborationStep, error) {
 	step, err := r.store.UpdateCollaborationStep(stageID, domain.CollaborationStepCompleted, output, "")
 	if err != nil {

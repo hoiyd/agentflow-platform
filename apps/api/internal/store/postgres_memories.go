@@ -74,16 +74,7 @@ func (s *PostgresStore) ListMemoryCandidates(conversationID string) ([]domain.Me
 	if err != nil {
 		return nil, err
 	}
-	defer rows.Close()
-	items := []domain.MemoryCandidate{}
-	for rows.Next() {
-		item, err := scanMemoryCandidate(rows)
-		if err != nil {
-			return nil, err
-		}
-		items = append(items, item)
-	}
-	return items, rows.Err()
+	return collectRows(rows, scanMemoryCandidate)
 }
 
 func (s *PostgresStore) CreateMemory(memory domain.Memory, embedding domain.MemoryEmbedding) (domain.Memory, error) {
@@ -257,17 +248,7 @@ func (s *PostgresStore) SearchMemories(search domain.MemorySearch) ([]domain.Ret
 	if err != nil {
 		return nil, err
 	}
-	defer rows.Close()
-
-	items := []domain.RetrievedMemory{}
-	for rows.Next() {
-		item, err := scanRetrievedMemory(rows)
-		if err != nil {
-			return nil, err
-		}
-		items = append(items, item)
-	}
-	return items, rows.Err()
+	return collectRows(rows, scanRetrievedMemory)
 }
 
 func scanRetrievedMemory(row scanner) (domain.RetrievedMemory, error) {

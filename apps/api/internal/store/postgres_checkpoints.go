@@ -80,16 +80,7 @@ func (s *PostgresStore) ListStageCheckpoints(runID string) ([]domain.StageCheckp
 	if err != nil {
 		return nil, err
 	}
-	defer rows.Close()
-	items := make([]domain.StageCheckpoint, 0)
-	for rows.Next() {
-		item, err := scanStageCheckpoint(rows)
-		if err != nil {
-			return nil, err
-		}
-		items = append(items, item)
-	}
-	return items, rows.Err()
+	return collectRows(rows, scanStageCheckpoint)
 }
 
 func (s *PostgresStore) BeginToolEffect(effect domain.ToolEffectRecord) (domain.ToolEffectRecord, bool, error) {
@@ -170,16 +161,7 @@ func (s *PostgresStore) ListToolEffects(runID string) ([]domain.ToolEffectRecord
 	if err != nil {
 		return nil, err
 	}
-	defer rows.Close()
-	items := make([]domain.ToolEffectRecord, 0)
-	for rows.Next() {
-		item, err := scanToolEffect(rows)
-		if err != nil {
-			return nil, err
-		}
-		items = append(items, item)
-	}
-	return items, rows.Err()
+	return collectRows(rows, scanToolEffect)
 }
 
 func (s *PostgresStore) CommitToolEffectReconciliation(mutation domain.ToolEffectReconciliation) (domain.ToolEffectRecord, domain.RunEvent, bool, error) {

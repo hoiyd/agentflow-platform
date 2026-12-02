@@ -33,16 +33,7 @@ func (s *PostgresStore) ListMCPConnections(ctx context.Context, workspace string
 	if err != nil {
 		return nil, err
 	}
-	defer rows.Close()
-	items := []domain.MCPConnection{}
-	for rows.Next() {
-		c, err := scanMCPConnection(rows)
-		if err != nil {
-			return nil, err
-		}
-		items = append(items, c)
-	}
-	return items, rows.Err()
+	return collectRows(rows, scanMCPConnection)
 }
 
 func (s *PostgresStore) GetMCPConnection(ctx context.Context, workspace, id string) (domain.MCPConnection, error) {

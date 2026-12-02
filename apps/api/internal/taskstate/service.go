@@ -13,8 +13,6 @@ import (
 type Store interface {
 	GetRun(string) (domain.Run, bool, error)
 	GetTaskState(string) (domain.TaskState, bool, error)
-	GetTaskStateRevision(string, int64) (domain.TaskStateRevision, bool, error)
-	ListTaskStateRevisions(string) ([]domain.TaskStateRevision, error)
 	ApplyTaskStatePatch(string, domain.TaskStatePatch, domain.TaskStateSource) (domain.TaskStateRevision, error)
 }
 
@@ -29,14 +27,6 @@ func NewService(store Store, sink eventpkg.Sink) *Service {
 
 func (s *Service) Get(conversationID string) (domain.TaskState, bool, error) {
 	return s.store.GetTaskState(strings.TrimSpace(conversationID))
-}
-
-func (s *Service) GetRevision(conversationID string, version int64) (domain.TaskStateRevision, bool, error) {
-	return s.store.GetTaskStateRevision(strings.TrimSpace(conversationID), version)
-}
-
-func (s *Service) ListRevisions(conversationID string) ([]domain.TaskStateRevision, error) {
-	return s.store.ListTaskStateRevisions(strings.TrimSpace(conversationID))
 }
 
 func (s *Service) Apply(ctx context.Context, conversationID string, patch domain.TaskStatePatch, source domain.TaskStateSource) (domain.TaskStateRevision, error) {

@@ -1,12 +1,8 @@
 package app
 
 import (
-	"encoding/json"
-	"fmt"
 	"net/http"
 	"strings"
-
-	"agentflow-platform/apps/api/internal/testsupport/modelstream"
 )
 
 // A nonexistent source exercises the real production resolver without making
@@ -43,16 +39,6 @@ func (f *browserProvider) webFetchResponse(w http.ResponseWriter, input browserM
 		content = `{"decision":"stop","reason":"source boundary verified","final_answer":"Web fetch boundary confirmed; no article body was available."}`
 	}
 	completion := browserCompletion(content, reason, calls, nil)
-	if input.Stream {
-		stream, err := modelstream.Completion(completion)
-		if err != nil {
-			f.reject(w, err.Error())
-			return true
-		}
-		w.Header().Set("Content-Type", "text/event-stream")
-		fmt.Fprint(w, stream)
-	} else {
-		_ = json.NewEncoder(w).Encode(completion)
-	}
+	f.writeCompletion(w, input.Stream, completion)
 	return true
 }

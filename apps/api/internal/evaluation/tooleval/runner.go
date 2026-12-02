@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"slices"
 	"strings"
 	"time"
 
@@ -252,12 +253,7 @@ func (f evaluationFixture) runSample(ctx context.Context, client *openai.Client,
 		return err
 	}
 	sample.Usage = ledger.Totals
-	for _, entry := range ledger.Entries {
-		if entry.Kind == domain.UsageModelSettlement && entry.Estimated {
-			sample.UsageEstimated = true
-		}
-	}
-	sample.UsageEstimated = sample.UsageEstimated || ledger.Totals.OpenReservations > 0
+	sample.UsageEstimated = estimatedUsage(ledger)
 	runEvents, err := fs.ListRunEvents(run.ID)
 	if err != nil {
 		return err
@@ -280,6 +276,12 @@ func (f evaluationFixture) runSample(ctx context.Context, client *openai.Client,
 	sample.Findings = verify(f.data, task, output.String(), artifact.ID, sample.Evidence, sample.Arm == "with_tools")
 	sample.Verified = len(sample.Findings) == 0
 	return nil
+}
+
+func estimatedUsage(ledger domain.RunUsageLedger) bool {
+	return ledger.Totals.OpenReservations > 0 || slices.ContainsFunc(ledger.Entries, func(entry domain.RunUsageEntry) bool {
+		return entry.Kind == domain.UsageModelSettlement && entry.Estimated
+	})
 }
 
 func summarize(samples []Sample) map[string]Summary {

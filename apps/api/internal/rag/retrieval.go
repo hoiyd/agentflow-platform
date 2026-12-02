@@ -72,10 +72,6 @@ func NewRetrievalPipelineWithReranker(store SearchStore, reranker Reranker) *Ret
 	return newRetrievalPipeline(store, reranker, nil)
 }
 
-func NewRetrievalPipelineWithStages(store SearchStore, reranker Reranker, relevanceGate RelevanceGate) *RetrievalPipeline {
-	return newRetrievalPipeline(store, reranker, relevanceGate)
-}
-
 // NewRetrievalPipelineWithMode is reserved for controlled retrieval
 // evaluations. Production constructors keep using the hybrid recall path.
 func NewRetrievalPipelineWithMode(store SearchStore, reranker Reranker, relevanceGate RelevanceGate, retrievalMode string) *RetrievalPipeline {
@@ -172,11 +168,7 @@ func (p *RetrievalPipeline) Search(ctx context.Context, search domain.DocumentSe
 	items := mergeRecallCandidates(denseItems, lexicalItems, p.retrievalMode == RetrievalModeLexicalOnly || search.MinSimilarity <= 0)
 	items, security := GuardPromptInjection(items)
 	items = ReciprocalRankFusion(items)
-	reranker := p.reranker
-	if reranker == nil {
-		reranker = NewHeuristicReranker(DefaultHeuristicRerankerConfig())
-	}
-	rerankResult, err := reranker.Rerank(ctx, RerankRequest{Query: search.Query, Candidates: stageCandidates(items), Limit: requestedLimit})
+	rerankResult, err := p.reranker.Rerank(ctx, RerankRequest{Query: search.Query, Candidates: stageCandidates(items), Limit: requestedLimit})
 	if err != nil {
 		return domain.DocumentSearchResponse{}, fmt.Errorf("rerank candidates: %w", err)
 	}
@@ -185,11 +177,7 @@ func (p *RetrievalPipeline) Search(ctx context.Context, search domain.DocumentSe
 		return domain.DocumentSearchResponse{}, fmt.Errorf("validate reranker output: %w", err)
 	}
 	items = ranked
-	relevanceGate := p.relevanceGate
-	if relevanceGate == nil {
-		relevanceGate = NewHeuristicRelevanceGate(DefaultHeuristicRelevanceGateConfig())
-	}
-	gateResult, err := relevanceGate.Evaluate(ctx, RelevanceGateRequest{Query: search.Query, Candidates: stageCandidates(items), Reranker: rerankResult.Info})
+	gateResult, err := p.relevanceGate.Evaluate(ctx, RelevanceGateRequest{Query: search.Query, Candidates: stageCandidates(items), Reranker: rerankResult.Info})
 	if err != nil {
 		return domain.DocumentSearchResponse{}, fmt.Errorf("apply relevance gate: %w", err)
 	}

@@ -3,9 +3,31 @@ package agent
 import (
 	"context"
 	"errors"
+	"fmt"
 
 	"agentflow-platform/apps/api/internal/domain"
 )
+
+func streamRunEvents(run func(chan<- domain.RunEvent, chan<- error)) (<-chan domain.RunEvent, <-chan error) {
+	events, errs := make(chan domain.RunEvent), make(chan error, 1)
+	go func() {
+		defer close(events)
+		defer close(errs)
+		run(events, errs)
+	}()
+	return events, errs
+}
+
+func (r *Runtime) restoreRecoverableRun(ctx context.Context, run domain.Run) (domain.Run, error) {
+	resumed, err := r.transitionRun(run, domain.RunRunning, domain.EventRunResumed, "", nil)
+	if err != nil {
+		return resumed, err
+	}
+	if _, err := r.checkpoints.RestoreRun(ctx, resumed); err != nil {
+		return resumed, fmt.Errorf("restore durable checkpoints: %w", err)
+	}
+	return resumed, nil
+}
 
 // A consumed follow-up is already running durably, but has no worker yet. If
 // Stop wins startup, this rejected starter must acknowledge its cancellation.

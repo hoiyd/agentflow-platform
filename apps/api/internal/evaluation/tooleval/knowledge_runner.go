@@ -137,21 +137,11 @@ func RunKnowledge(ctx context.Context, opts KnowledgeOptions) (report KnowledgeR
 func runKnowledgeSample(parent context.Context, h *runtimehost.Host, task knowledgeTask, document domain.Document, opts KnowledgeOptions, s *KnowledgeSample) error {
 	ctx, cancel := context.WithTimeout(parent, time.Duration(opts.TimeoutMS)*time.Millisecond)
 	defer cancel()
-	conversation, err := h.Storage.CreateConversationInWorkspace(h.Workspace, "Knowledge tool evaluation")
+	submitted, err := h.SubmitSample(ctx, "Knowledge tool evaluation", task.Input, "single")
 	if err != nil {
 		return err
 	}
-	commandErr := h.Request(ctx, http.MethodPost, "/api/chat", domain.ChatRequest{AgentID: h.AgentID, ConversationID: conversation.ID, Message: task.Input, Mode: "single"}, nil)
-	runs, err := h.Storage.ListRunsByWorkspace(h.Workspace)
-	if err != nil {
-		return err
-	}
-	for _, run := range runs {
-		if run.ConversationID == conversation.ID {
-			s.RunID = run.ID
-			break
-		}
-	}
+	s.RunID = submitted.RunID
 	if s.RunID == "" {
 		s.Status, s.Findings = "failed", []string{"run_not_accepted"}
 		return nil
@@ -160,10 +150,7 @@ func runKnowledgeSample(parent context.Context, h *runtimehost.Host, task knowle
 	defer done()
 	run, err := h.Wait(ctx, s.RunID)
 	if err != nil {
-		if err := h.Request(readCtx, http.MethodPost, "/api/runs/"+s.RunID+"/cancel", nil, nil); err != nil {
-			return err
-		}
-		run, err = h.Wait(readCtx, s.RunID)
+		run, err = h.CancelAndWait(readCtx, s.RunID)
 		if err != nil {
 			return err
 		}
@@ -173,10 +160,7 @@ func runKnowledgeSample(parent context.Context, h *runtimehost.Host, task knowle
 		return err
 	}
 	s.Status, s.Usage = string(replay.Run.Status), replay.UsageLedger.Totals
-	s.UsageEstimated = s.Usage.OpenReservations > 0
-	for _, entry := range replay.UsageLedger.Entries {
-		s.UsageEstimated = s.UsageEstimated || entry.Kind == domain.UsageModelSettlement && entry.Estimated
-	}
+	s.UsageEstimated = estimatedUsage(replay.UsageLedger)
 	if run.RuntimeSnapshot != nil {
 		raw, err := json.Marshal(run.RuntimeSnapshot.Tools)
 		if err != nil {
@@ -185,7 +169,7 @@ func runKnowledgeSample(parent context.Context, h *runtimehost.Host, task knowle
 		s.ToolSetHash = digest(string(raw))
 		s.ContextAssembly = &run.RuntimeSnapshot.ContextAssembly
 	}
-	if commandErr != nil {
+	if submitted.CommandError != nil {
 		s.Findings = append(s.Findings, "observer_or_command_error")
 	}
 	scoreKnowledge(task, document, replay, s)

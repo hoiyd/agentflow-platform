@@ -149,7 +149,6 @@
   .message-meta { padding-top: 0; }
   .bubble { padding: 10px 12px; }
 
-  .agent-config-grid { grid-template-columns: 1fr; }
   .agent-config-actions { flex-wrap: wrap; }
 
   .replay-page { padding: 18px 14px 36px; }

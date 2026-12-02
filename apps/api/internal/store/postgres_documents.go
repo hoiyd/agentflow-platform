@@ -146,16 +146,7 @@ func (s *PostgresStore) ListDocumentsByWorkspace(workspaceID string) ([]domain.D
 	if err != nil {
 		return nil, err
 	}
-	defer rows.Close()
-	items := []domain.Document{}
-	for rows.Next() {
-		document, scanErr := scanDocument(rows)
-		if scanErr != nil {
-			return nil, scanErr
-		}
-		items = append(items, document)
-	}
-	return items, rows.Err()
+	return collectRows(rows, scanDocument)
 }
 
 func (s *PostgresStore) ListDocumentIndexIdentities(workspaceID string) ([]domain.DocumentIndexIdentity, error) {

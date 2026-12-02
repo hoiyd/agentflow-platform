@@ -42,11 +42,7 @@ func (s *PostgresStore) ListDocumentContextChunks(search domain.DocumentContextS
 	centerPlaceholder := len(args)
 
 	query := `
-		SELECT
-			d.id, d.workspace_id, d.source_key, d.title, d.version, d.content_hash,
-			d.chunker_version, d.embedding_provider, d.embedding_model, d.embedding_dimensions,
-			d.source_type, d.source_uri, d.mime_type, d.metadata, d.created_at, d.updated_at, d.metadata_schema_version, d.lifecycle,
-			c.id, c.document_id, c.parent_id, c.section_path, c.start_offset, c.end_offset, c.document_version, c.content_hash, c.chunk_index, c.content, c.token_count, c.metadata, c.created_at,
+		SELECT ` + retrievedDocumentChunkColumns + `,
 			0::double precision AS similarity,
 			0::double precision AS recency_boost,
 			0::double precision AS score
@@ -58,15 +54,5 @@ func (s *PostgresStore) ListDocumentContextChunks(search domain.DocumentContextS
 	if err != nil {
 		return nil, err
 	}
-	defer rows.Close()
-
-	items := []domain.RetrievedDocumentChunk{}
-	for rows.Next() {
-		item, err := scanRetrievedDocumentChunk(rows)
-		if err != nil {
-			return nil, err
-		}
-		items = append(items, item)
-	}
-	return items, rows.Err()
+	return collectRows(rows, scanRetrievedDocumentChunk)
 }

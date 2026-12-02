@@ -135,20 +135,10 @@ func runFileSkillSample(parent context.Context, h *runtimehost.Host, data FileSk
 	if _, err = h.Storage.UpdateAgent(agent); err != nil {
 		return err
 	}
-	conversation, err := h.Storage.CreateConversationInWorkspace(h.Workspace, "File and Skill evaluation")
+	submitted, err := h.SubmitSample(ctx, "File and Skill evaluation", task.Input, "single")
+	s.ConversationID, s.RunID = submitted.ConversationID, submitted.RunID
 	if err != nil {
 		return err
-	}
-	s.ConversationID = conversation.ID
-	commandErr := h.Request(ctx, http.MethodPost, "/api/chat", domain.ChatRequest{AgentID: h.AgentID, ConversationID: conversation.ID, Message: task.Input, Mode: "single"}, nil)
-	runs, err := h.Storage.ListRunsByWorkspace(h.Workspace)
-	if err != nil {
-		return err
-	}
-	for _, run := range runs {
-		if run.ConversationID == conversation.ID {
-			s.RunID = run.ID
-		}
 	}
 	if s.RunID == "" {
 		s.Status = "failed"
@@ -161,10 +151,7 @@ func runFileSkillSample(parent context.Context, h *runtimehost.Host, data FileSk
 	readCtx, done := context.WithTimeout(context.Background(), 10*time.Second)
 	defer done()
 	if waitErr != nil {
-		if err = h.Request(readCtx, http.MethodPost, "/api/runs/"+s.RunID+"/cancel", nil, nil); err != nil {
-			return err
-		}
-		if _, err = h.Wait(readCtx, s.RunID); err != nil {
+		if _, err := h.CancelAndWait(readCtx, s.RunID); err != nil {
 			return err
 		}
 	}
@@ -173,12 +160,7 @@ func runFileSkillSample(parent context.Context, h *runtimehost.Host, data FileSk
 	}
 	s.Status = string(s.Replay.Run.Status)
 	s.Usage = s.Replay.UsageLedger.Totals
-	for _, entry := range s.Replay.UsageLedger.Entries {
-		if entry.Kind == domain.UsageModelSettlement && entry.Estimated {
-			s.UsageEstimated = true
-		}
-	}
-	s.UsageEstimated = s.UsageEstimated || s.Usage.OpenReservations > 0
+	s.UsageEstimated = estimatedUsage(s.Replay.UsageLedger)
 	s.PhysicalRequests = h.Requests() - before
 	s.LatencyMS = time.Since(started).Milliseconds()
 	for _, message := range s.Replay.Messages {
@@ -186,7 +168,7 @@ func runFileSkillSample(parent context.Context, h *runtimehost.Host, data FileSk
 			s.Output = message.Content
 		}
 	}
-	if commandErr != nil {
+	if submitted.CommandError != nil {
 		s.Findings = append(s.Findings, "observer_or_command_error")
 	}
 	content, readErr := os.ReadFile(filepath.Join(h.Directory, "output", "report.md"))

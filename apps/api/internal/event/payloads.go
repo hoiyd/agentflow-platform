@@ -17,7 +17,9 @@ type PayloadContract interface {
 
 type PlanPayload struct{ domain.RunPlan }
 
-func (PlanPayload) supports(t domain.RunEventType) bool { return t == domain.EventPlanRecorded }
+func (PlanPayload) supports(t domain.RunEventType) bool {
+	return eventcatalog.MatchesPayloadSchema(t, "event.PlanPayload")
+}
 
 type EventMetadata struct {
 	ConversationID string
@@ -69,15 +71,8 @@ type RunStatusPayload struct {
 	Error  string `json:"error,omitempty"`
 }
 
-func (RunStatusPayload) supports(eventType domain.RunEventType) bool {
-	switch eventType {
-	case domain.EventRunCreated, domain.EventRunStarted, domain.EventRunWaitingForUser,
-		domain.EventRunResumed, domain.EventRunCancelRequested, domain.EventRunCanceled,
-		domain.EventRunCompleted, domain.EventRunFailed:
-		return true
-	default:
-		return false
-	}
+func (RunStatusPayload) supports(t domain.RunEventType) bool {
+	return eventcatalog.MatchesPayloadSchema(t, "event.RunStatusPayload")
 }
 
 type RunProgressPayload struct {
@@ -93,8 +88,8 @@ type RunProgressPayload struct {
 	StopReason        string `json:"stop_reason,omitempty"`
 }
 
-func (RunProgressPayload) supports(eventType domain.RunEventType) bool {
-	return eventType == domain.EventRunProgress
+func (RunProgressPayload) supports(t domain.RunEventType) bool {
+	return eventcatalog.MatchesPayloadSchema(t, "event.RunProgressPayload")
 }
 
 type StagePayload struct {
@@ -145,17 +140,12 @@ type AgentSelectionCandidatePayload struct {
 	RequirementCoverage  float64  `json:"requirement_coverage,omitempty"`
 }
 
-func (AgentSelectionPayload) supports(eventType domain.RunEventType) bool {
-	return eventType == domain.EventAgentSelectionDecided
+func (AgentSelectionPayload) supports(t domain.RunEventType) bool {
+	return eventcatalog.MatchesPayloadSchema(t, "event.AgentSelectionPayload")
 }
 
-func (StagePayload) supports(eventType domain.RunEventType) bool {
-	switch eventType {
-	case domain.EventStageStarted, domain.EventStageCompleted, domain.EventStageFailed, domain.EventStageCanceled:
-		return true
-	default:
-		return false
-	}
+func (StagePayload) supports(t domain.RunEventType) bool {
+	return eventcatalog.MatchesPayloadSchema(t, "event.StagePayload")
 }
 
 type ModelPayload struct {
@@ -186,17 +176,12 @@ type ModelRouteDecisionPayload struct {
 	Candidates      []domain.ModelRouteCandidateDecision `json:"candidates"`
 }
 
-func (ModelRouteDecisionPayload) supports(eventType domain.RunEventType) bool {
-	return eventType == domain.EventModelRouteDecided
+func (ModelRouteDecisionPayload) supports(t domain.RunEventType) bool {
+	return eventcatalog.MatchesPayloadSchema(t, "event.ModelRouteDecisionPayload")
 }
 
-func (ModelPayload) supports(eventType domain.RunEventType) bool {
-	switch eventType {
-	case domain.EventModelStarted, domain.EventModelDelta, domain.EventModelCompleted, domain.EventModelFailed:
-		return true
-	default:
-		return false
-	}
+func (ModelPayload) supports(t domain.RunEventType) bool {
+	return eventcatalog.MatchesPayloadSchema(t, "event.ModelPayload")
 }
 
 type ModelRequestPreparedPayload struct {
@@ -215,8 +200,8 @@ type ModelRequestPreparedPayload struct {
 	CaptureReconstructable bool           `json:"capture_reconstructable"`
 }
 
-func (ModelRequestPreparedPayload) supports(eventType domain.RunEventType) bool {
-	return eventType == domain.EventModelRequestPrepared
+func (ModelRequestPreparedPayload) supports(t domain.RunEventType) bool {
+	return eventcatalog.MatchesPayloadSchema(t, "event.ModelRequestPreparedPayload")
 }
 
 // ModelAttemptFinishedPayload describes one physical transport attempt, not
@@ -245,16 +230,16 @@ type ModelAttemptFinishedPayload struct {
 	HTTPStatus             int                    `json:"http_status,omitempty"`
 }
 
-func (ModelAttemptFinishedPayload) supports(eventType domain.RunEventType) bool {
-	return eventType == domain.EventModelAttemptFinished
+func (ModelAttemptFinishedPayload) supports(t domain.RunEventType) bool {
+	return eventcatalog.MatchesPayloadSchema(t, "event.ModelAttemptFinishedPayload")
 }
 
 type ContextAssembledPayload struct {
 	Manifest domain.ContextManifest `json:"manifest"`
 }
 
-func (ContextAssembledPayload) supports(eventType domain.RunEventType) bool {
-	return eventType == domain.EventContextAssembled
+func (ContextAssembledPayload) supports(t domain.RunEventType) bool {
+	return eventcatalog.MatchesPayloadSchema(t, "event.ContextAssembledPayload")
 }
 
 type ContextCompactionPayload struct {
@@ -282,13 +267,8 @@ type ContextCompactionPayload struct {
 	Error                string                      `json:"error,omitempty"`
 }
 
-func (ContextCompactionPayload) supports(eventType domain.RunEventType) bool {
-	switch eventType {
-	case domain.EventCompactionStarted, domain.EventCompactionCompleted, domain.EventCompactionFailed:
-		return true
-	default:
-		return false
-	}
+func (ContextCompactionPayload) supports(t domain.RunEventType) bool {
+	return eventcatalog.MatchesPayloadSchema(t, "event.ContextCompactionPayload")
 }
 
 type ToolPayload struct {
@@ -324,8 +304,8 @@ type ToolPolicyPayload struct {
 	CredentialScopeCount int    `json:"credential_scope_count"`
 }
 
-func (ToolPolicyPayload) supports(eventType domain.RunEventType) bool {
-	return eventType == domain.EventToolPolicyEvaluated
+func (ToolPolicyPayload) supports(t domain.RunEventType) bool {
+	return eventcatalog.MatchesPayloadSchema(t, "event.ToolPolicyPayload")
 }
 
 // ToolProgressPayload explains a Guard escalation without retaining Tool
@@ -342,13 +322,8 @@ type ToolProgressPayload struct {
 	OutcomeFingerprint string `json:"outcome_fingerprint"`
 }
 
-func (ToolProgressPayload) supports(eventType domain.RunEventType) bool {
-	switch eventType {
-	case domain.EventToolGuardWarned, domain.EventToolGuardBlocked, domain.EventTurnNoProgress:
-		return true
-	default:
-		return false
-	}
+func (ToolProgressPayload) supports(t domain.RunEventType) bool {
+	return eventcatalog.MatchesPayloadSchema(t, "event.ToolProgressPayload")
 }
 
 // ToolEffectReconciliationPayload is the durable operator audit record. It
@@ -369,8 +344,8 @@ type ToolEffectReconciliationPayload struct {
 	Error           string `json:"error,omitempty"`
 }
 
-func (ToolEffectReconciliationPayload) supports(eventType domain.RunEventType) bool {
-	return eventType == domain.EventToolEffectReconciliationStarted || eventType == domain.EventToolEffectReconciled || eventType == domain.EventToolEffectReconciliationFailed
+func (ToolEffectReconciliationPayload) supports(t domain.RunEventType) bool {
+	return eventcatalog.MatchesPayloadSchema(t, "event.ToolEffectReconciliationPayload")
 }
 
 type ToolArtifactPayload struct {
@@ -386,22 +361,12 @@ type ToolArtifactPayload struct {
 	StoredBytes   int    `json:"stored_bytes,omitempty"`
 }
 
-func (ToolArtifactPayload) supports(eventType domain.RunEventType) bool {
-	switch eventType {
-	case domain.EventToolResultPersisted, domain.EventArtifactRead, domain.EventArtifactExpired:
-		return true
-	default:
-		return false
-	}
+func (ToolArtifactPayload) supports(t domain.RunEventType) bool {
+	return eventcatalog.MatchesPayloadSchema(t, "event.ToolArtifactPayload")
 }
 
-func (ToolPayload) supports(eventType domain.RunEventType) bool {
-	switch eventType {
-	case domain.EventToolStarted, domain.EventToolCompleted, domain.EventToolFailed:
-		return true
-	default:
-		return false
-	}
+func (ToolPayload) supports(t domain.RunEventType) bool {
+	return eventcatalog.MatchesPayloadSchema(t, "event.ToolPayload")
 }
 
 type RetrievalPayload struct {
@@ -415,13 +380,8 @@ type RetrievalPayload struct {
 	Error           string `json:"error,omitempty"`
 }
 
-func (RetrievalPayload) supports(eventType domain.RunEventType) bool {
-	switch eventType {
-	case domain.EventRetrievalStarted, domain.EventRetrievalCompleted, domain.EventRetrievalFailed:
-		return true
-	default:
-		return false
-	}
+func (RetrievalPayload) supports(t domain.RunEventType) bool {
+	return eventcatalog.MatchesPayloadSchema(t, "event.RetrievalPayload")
 }
 
 type SessionHistorySearchPayload struct {
@@ -442,17 +402,12 @@ type TaskStatePayload struct {
 	ActorType       string   `json:"actor_type"`
 }
 
-func (TaskStatePayload) supports(eventType domain.RunEventType) bool {
-	return eventType == domain.EventTaskStateUpdated
+func (TaskStatePayload) supports(t domain.RunEventType) bool {
+	return eventcatalog.MatchesPayloadSchema(t, "event.TaskStatePayload")
 }
 
-func (SessionHistorySearchPayload) supports(eventType domain.RunEventType) bool {
-	switch eventType {
-	case domain.EventHistorySearchStarted, domain.EventHistorySearchCompleted, domain.EventHistorySearchFailed:
-		return true
-	default:
-		return false
-	}
+func (SessionHistorySearchPayload) supports(t domain.RunEventType) bool {
+	return eventcatalog.MatchesPayloadSchema(t, "event.SessionHistorySearchPayload")
 }
 
 type MemoryCandidatePayload struct {
@@ -467,14 +422,8 @@ type MemoryCandidatePayload struct {
 	Error            string  `json:"error,omitempty"`
 }
 
-func (MemoryCandidatePayload) supports(eventType domain.RunEventType) bool {
-	switch eventType {
-	case domain.EventMemoryCandidateProposed, domain.EventMemoryCandidateAccepted,
-		domain.EventMemoryCandidateRejected, domain.EventMemoryCandidateFailed:
-		return true
-	default:
-		return false
-	}
+func (MemoryCandidatePayload) supports(t domain.RunEventType) bool {
+	return eventcatalog.MatchesPayloadSchema(t, "event.MemoryCandidatePayload")
 }
 
 type UsagePayload struct {
@@ -494,8 +443,8 @@ type UsagePayload struct {
 	UsageEstimated      bool   `json:"usage_estimated"`
 }
 
-func (UsagePayload) supports(eventType domain.RunEventType) bool {
-	return eventType == domain.EventUsageRecorded
+func (UsagePayload) supports(t domain.RunEventType) bool {
+	return eventcatalog.MatchesPayloadSchema(t, "event.UsagePayload")
 }
 
 type BudgetExceededPayload struct {
@@ -507,6 +456,6 @@ type BudgetExceededPayload struct {
 	Purpose     string `json:"purpose,omitempty"`
 }
 
-func (BudgetExceededPayload) supports(eventType domain.RunEventType) bool {
-	return eventType == domain.EventBudgetExceeded
+func (BudgetExceededPayload) supports(t domain.RunEventType) bool {
+	return eventcatalog.MatchesPayloadSchema(t, "event.BudgetExceededPayload")
 }

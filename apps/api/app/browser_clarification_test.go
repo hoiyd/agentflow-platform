@@ -2,11 +2,8 @@ package app
 
 import (
 	"encoding/json"
-	"fmt"
 	"net/http"
 	"strings"
-
-	"agentflow-platform/apps/api/internal/testsupport/modelstream"
 )
 
 // Independent wire types make continuation omissions observable to fixtures.
@@ -99,16 +96,6 @@ func (f *browserProvider) clarificationResponse(w http.ResponseWriter, input bro
 		content = strings.ReplaceAll(content, "Who is the audience?", "What is your password?")
 	}
 	completion := browserCompletion(content, reason, calls, thinking)
-	if input.Stream {
-		stream, err := modelstream.Completion(completion)
-		if err != nil {
-			f.reject(w, err.Error())
-			return true
-		}
-		w.Header().Set("Content-Type", "text/event-stream")
-		fmt.Fprint(w, stream)
-	} else {
-		json.NewEncoder(w).Encode(completion)
-	}
+	f.writeCompletion(w, input.Stream, completion)
 	return true
 }

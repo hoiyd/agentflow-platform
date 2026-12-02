@@ -2,9 +2,18 @@ package agent
 
 import (
 	"context"
+	"errors"
 
+	"agentflow-platform/apps/api/internal/agent/turn"
 	"agentflow-platform/apps/api/internal/domain"
 )
+
+// Only a successful claim may settle a resumed Stage. Waiting is a new durable pause.
+func (r *Runtime) settleClaimedStageError(ctx context.Context, runID, stageID string, resultErr *error) {
+	if err := *resultErr; err != nil && !turn.IsWaiting(err) && stageID != "" {
+		*resultErr = errors.Join(err, r.failResumedStage(ctx, runID, stageID, err))
+	}
+}
 
 func (r *Runtime) failResumedStage(ctx context.Context, runID, stageID string, cause error) error {
 	steps, err := r.store.ListCollaborationSteps(runID)
@@ -17,6 +26,15 @@ func (r *Runtime) failResumedStage(ctx context.Context, runID, stageID string, c
 		}
 		return r.persistFailedStage(ctx, step, cause, nil)
 	}
+	return nil
+}
+
+func (r *Runtime) waitForPlanApproval(run domain.Run, events chan<- domain.RunEvent) error {
+	waiting, err := r.transitionRun(run, domain.RunWaitingForUser, domain.EventRunWaitingForUser, "", map[string]any{"source": "plan_approval"})
+	if err != nil {
+		return err
+	}
+	events <- liveRunEvent(waiting)
 	return nil
 }
 

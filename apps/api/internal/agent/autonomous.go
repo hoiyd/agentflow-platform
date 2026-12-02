@@ -45,22 +45,12 @@ func (r *Runtime) PrepareAutonomousRunWithContract(ctx context.Context, agentID 
 		return PreparedCollaborationRun{}, err
 	}
 
-	snapshot, err := r.captureRuntimeSnapshot(ChatModeAutonomous, agent, nil)
+	prepared, err := r.prepareRun(ctx, ChatModeAutonomous, agent, nil, conversationID, contract)
 	if err != nil {
 		return PreparedCollaborationRun{}, err
 	}
-	agent = restoreAgent(snapshot.Agent)
-	run, err := r.createRun(ctx, agent.ID, conversationID, snapshot, contract)
-	if err != nil {
-		return PreparedCollaborationRun{}, err
-	}
-	agent = restoreAgent(run.RuntimeSnapshot.Agent)
-	run, err = r.startRun(run)
-	if err != nil {
-		return PreparedCollaborationRun{}, err
-	}
-	log.Printf("autonomous_prepare run_id=%s agent_id=%s max_iterations=%d max_runtime=%s max_output_chars=%d max_tool_calls=%d", run.ID, agent.ID, r.autonomousLimits.MaxIterations, r.autonomousLimits.MaxRuntime, r.autonomousLimits.MaxOutputChars, r.autonomousLimits.MaxToolCalls)
-	return PreparedCollaborationRun{WorkerAgent: agent, Run: run}, nil
+	log.Printf("autonomous_prepare run_id=%s agent_id=%s max_iterations=%d max_runtime=%s max_output_chars=%d max_tool_calls=%d", prepared.Run.ID, prepared.Agent.ID, r.autonomousLimits.MaxIterations, r.autonomousLimits.MaxRuntime, r.autonomousLimits.MaxOutputChars, r.autonomousLimits.MaxToolCalls)
+	return PreparedCollaborationRun{WorkerAgent: prepared.Agent, Run: prepared.Run}, nil
 }
 
 func (r *Runtime) RunAutonomous(ctx context.Context, prepared PreparedCollaborationRun, task string) (<-chan domain.RunEvent, <-chan error) {
@@ -72,13 +62,7 @@ func (r *Runtime) RunAutonomous(ctx context.Context, prepared PreparedCollaborat
 }
 
 func (r *Runtime) ResumeRecoverableAutonomous(ctx context.Context, runID string, recoveryNote string) (<-chan domain.RunEvent, <-chan error) {
-	events := make(chan domain.RunEvent)
-	errs := make(chan error, 1)
-
-	go func() {
-		defer close(events)
-		defer close(errs)
-
+	return streamRunEvents(func(events chan<- domain.RunEvent, errs chan<- error) {
 		run, ok, err := r.store.GetRun(strings.TrimSpace(runID))
 		if err != nil {
 			errs <- rejectRecovery(err)
@@ -118,13 +102,9 @@ func (r *Runtime) ResumeRecoverableAutonomous(ctx context.Context, runID string,
 			return
 		}
 
-		run, err = r.transitionRun(run, domain.RunRunning, domain.EventRunResumed, "", nil)
+		run, err = r.restoreRecoverableRun(ctx, run)
 		if err != nil {
 			errs <- err
-			return
-		}
-		if _, err := r.checkpoints.RestoreRun(ctx, run); err != nil {
-			errs <- fmt.Errorf("restore durable checkpoints: %w", err)
 			return
 		}
 		recoveryStep, err := r.store.CreateCollaborationStep(domain.CollaborationStep{
@@ -152,23 +132,14 @@ func (r *Runtime) ResumeRecoverableAutonomous(ctx context.Context, runID string,
 		state := rebuildRecoverableAutonomousState(steps, recoveryStep)
 		prepared := PreparedCollaborationRun{WorkerAgent: restored.agent, Run: run}
 		resumedEvents, resumedErrs := r.runAutonomousFromState(ctx, prepared, firstAutonomousTask(steps), state)
-		for event := range resumedEvents {
-			events <- event
-		}
-		if err := <-resumedErrs; err != nil {
+		if err := forwardResumedEvents(resumedEvents, resumedErrs, events); err != nil {
 			errs <- err
 		}
-	}()
-	return events, errs
+	})
 }
 
 func (r *Runtime) runAutonomousFromState(ctx context.Context, prepared PreparedCollaborationRun, task string, initial autonomousState) (<-chan domain.RunEvent, <-chan error) {
-	events := make(chan domain.RunEvent)
-	errs := make(chan error, 1)
-
-	go func() {
-		defer close(events)
-		defer close(errs)
+	return streamRunEvents(func(events chan<- domain.RunEvent, errs chan<- error) {
 		executionCtx, releaseCancellation := r.bindRunCancellation(ctx, prepared.Run.ID)
 		defer releaseCancellation()
 
@@ -202,16 +173,20 @@ func (r *Runtime) runAutonomousFromState(ctx context.Context, prepared PreparedC
 			return
 		}
 
+		stopRun := func() bool {
+			stopped, err := r.stopIfCanceled(events, prepared.Run.ID)
+			if (stopped || err != nil) && err != errRunCanceled {
+				errs <- err
+			}
+			return stopped || err != nil
+		}
 		for iteration := nextIter; iteration <= limits.MaxIterations; iteration++ {
 			if err := r.heartbeatRun(prepared.Run.ID); err != nil {
 				errs <- err
 				return
 			}
 			r.emitAutonomousProgress(events, prepared.Run.ID, limits, startedAt, iteration, outputChars, toolCalls, "")
-			if stopped, err := r.stopIfCanceled(events, prepared.Run.ID); stopped || err != nil {
-				if err != errRunCanceled {
-					errs <- err
-				}
+			if stopRun() {
 				return
 			}
 			if reason := limitStopReason(limits, outputChars); reason != "" {
@@ -224,86 +199,40 @@ func (r *Runtime) runAutonomousFromState(ctx context.Context, prepared PreparedC
 
 			log.Printf("autonomous_iteration_start run_id=%s iteration=%d output_chars=%d tool_calls=%d", prepared.Run.ID, iteration, outputChars, toolCalls)
 
-			observe, err := r.runAutonomousStep(executionCtx, events, prepared, iteration, "observe", autonomousObservePrompt(), autonomousObserveInput(task, state, limits, startedAt, outputChars, toolCalls), userInputRetrievalQuery(task))
-			if err != nil {
-				if err == errRunCanceled {
-					return
+			runStage := func(role, prompt, input string) (string, error) {
+				output, err := r.runAutonomousStep(executionCtx, events, prepared, iteration, role, prompt, input, userInputRetrievalQuery(task))
+				if err != nil {
+					if err != errRunCanceled {
+						errs <- err
+					}
+					return "", err
 				}
-				errs <- err
+				outputChars += len(output)
+				r.emitAutonomousProgress(events, prepared.Run.ID, limits, startedAt, iteration, outputChars, toolCalls, "")
+				return output, nil
+			}
+			observe, err := runStage("observe", autonomousObservePrompt(), autonomousObserveInput(task, state, limits, startedAt, outputChars, toolCalls))
+			if err != nil || stopRun() {
 				return
 			}
-			outputChars += len(observe)
-			r.emitAutonomousProgress(events, prepared.Run.ID, limits, startedAt, iteration, outputChars, toolCalls, "")
-			if stopped, err := r.stopIfCanceled(events, prepared.Run.ID); stopped || err != nil {
-				if err != errRunCanceled {
-					errs <- err
-				}
+			plan, err := runStage("plan", autonomousPlanPrompt(), autonomousPlanInput(task, observe, state))
+			if err != nil || stopRun() {
 				return
 			}
-
-			plan, err := r.runAutonomousStep(executionCtx, events, prepared, iteration, "plan", autonomousPlanPrompt(), autonomousPlanInput(task, observe, state), userInputRetrievalQuery(task))
-			if err != nil {
-				if err == errRunCanceled {
-					return
-				}
-				errs <- err
+			act, err := runStage("act", autonomousActPrompt(prepared.WorkerAgent), autonomousActInput(task, plan, state))
+			if err != nil || stopRun() {
 				return
 			}
-			outputChars += len(plan)
-			r.emitAutonomousProgress(events, prepared.Run.ID, limits, startedAt, iteration, outputChars, toolCalls, "")
-			if stopped, err := r.stopIfCanceled(events, prepared.Run.ID); stopped || err != nil {
-				if err != errRunCanceled {
-					errs <- err
-				}
-				return
-			}
-
-			act, err := r.runAutonomousStep(executionCtx, events, prepared, iteration, "act", autonomousActPrompt(prepared.WorkerAgent), autonomousActInput(task, plan, state), userInputRetrievalQuery(task))
-			if err != nil {
-				if err == errRunCanceled {
-					return
-				}
-				errs <- err
-				return
-			}
-			outputChars += len(act)
 			lastAct = act
-			r.emitAutonomousProgress(events, prepared.Run.ID, limits, startedAt, iteration, outputChars, toolCalls, "")
-			if stopped, err := r.stopIfCanceled(events, prepared.Run.ID); stopped || err != nil {
-				if err != errRunCanceled {
-					errs <- err
-				}
+			review, err := runStage("review", autonomousReviewPrompt(), autonomousReviewInput(task, plan, act))
+			if err != nil || stopRun() {
 				return
 			}
-
-			review, err := r.runAutonomousStep(executionCtx, events, prepared, iteration, "review", autonomousReviewPrompt(), autonomousReviewInput(task, plan, act), userInputRetrievalQuery(task))
-			if err != nil {
-				if err == errRunCanceled {
-					return
-				}
-				errs <- err
-				return
-			}
-			outputChars += len(review)
 			lastReview = review
-			r.emitAutonomousProgress(events, prepared.Run.ID, limits, startedAt, iteration, outputChars, toolCalls, "")
-			if stopped, err := r.stopIfCanceled(events, prepared.Run.ID); stopped || err != nil {
-				if err != errRunCanceled {
-					errs <- err
-				}
-				return
-			}
-
-			decide, err := r.runAutonomousStep(executionCtx, events, prepared, iteration, "decide", autonomousDecidePrompt(), autonomousDecideInput(task, observe, plan, act, review, iteration, limits), userInputRetrievalQuery(task))
+			decide, err := runStage("decide", autonomousDecidePrompt(), autonomousDecideInput(task, observe, plan, act, review, iteration, limits))
 			if err != nil {
-				if err == errRunCanceled {
-					return
-				}
-				errs <- err
 				return
 			}
-			outputChars += len(decide)
-			r.emitAutonomousProgress(events, prepared.Run.ID, limits, startedAt, iteration, outputChars, toolCalls, "")
 
 			decision := parseAutonomousDecision(decide)
 			if !decision.ValidJSON || decision.Decision == "" {
@@ -388,9 +317,7 @@ func (r *Runtime) runAutonomousFromState(ctx context.Context, prepared PreparedC
 
 			state = fmt.Sprintf("Previous observation:\n%s\n\nPrevious plan:\n%s\n\nPrevious action result:\n%s\n\nPrevious review:\n%s\n\nDecision: %s", observe, plan, act, review, decision.Reason)
 		}
-	}()
-
-	return events, errs
+	})
 }
 
 func (r *Runtime) runAutonomousStep(ctx context.Context, events chan<- domain.RunEvent, prepared PreparedCollaborationRun, iteration int, role string, systemPrompt string, input string, query retrievalQuery) (string, error) {
@@ -415,20 +342,10 @@ func (r *Runtime) runAutonomousStep(ctx context.Context, events chan<- domain.Ru
 		}
 		return "", errRunCanceled
 	}
-	step, err := r.store.CreateCollaborationStep(domain.CollaborationStep{
-		RunID:          prepared.Run.ID,
-		ConversationID: prepared.Run.ConversationID,
-		Role:           role,
-		AgentID:        prepared.WorkerAgent.ID,
-		Status:         domain.CollaborationStepRunning,
-		Iteration:      iteration,
-		Input:          input,
+	step, err := r.startStage(ctx, events, prepared.Run, domain.CollaborationStep{
+		Role: role, AgentID: prepared.WorkerAgent.ID, Iteration: iteration, Input: input,
 	})
 	if err != nil {
-		return "", err
-	}
-	events <- liveStageEvent(step)
-	if err := r.publishStage(ctx, step, domain.EventStageStarted); err != nil {
 		return "", err
 	}
 

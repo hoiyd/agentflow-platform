@@ -52,12 +52,7 @@ func (r *Runtime) resumeClarificationTool(ctx, executionCtx context.Context, run
 		}
 	}
 	if plan.restored.mode == ChatModeMultiAgent {
-		waiting, err := r.transitionRun(run, domain.RunWaitingForUser, domain.EventRunWaitingForUser, "", map[string]any{"source": "plan_approval"})
-		if err != nil {
-			return err
-		}
-		events <- liveRunEvent(waiting)
-		return nil
+		return r.waitForPlanApproval(run, events)
 	}
 	return r.resumeAutonomousAfterTurn(ctx, run, step, plan.restored, release, events)
 }

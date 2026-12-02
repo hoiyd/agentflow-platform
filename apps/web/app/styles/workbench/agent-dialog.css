@@ -17,12 +17,6 @@
   font-size: 14px;
 }
 
-.agent-config-grid {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr) 180px;
-  gap: 10px;
-}
-
 .agent-config-panel label,
 .agent-config-tools {
   display: grid;
