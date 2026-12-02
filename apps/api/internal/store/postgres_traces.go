@@ -76,17 +76,7 @@ func (s *PostgresStore) ListCollaborationSteps(runID string) ([]domain.Collabora
 	if err != nil {
 		return nil, err
 	}
-	defer rows.Close()
-
-	items := []domain.CollaborationStep{}
-	for rows.Next() {
-		step, err := scanStep(rows)
-		if err != nil {
-			return nil, err
-		}
-		items = append(items, step)
-	}
-	return items, rows.Err()
+	return collectRows(rows, scanStep)
 }
 
 func (s *PostgresStore) CreateRunEvent(event domain.RunEvent) (domain.RunEvent, error) {

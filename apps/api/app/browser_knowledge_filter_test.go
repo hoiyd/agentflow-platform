@@ -8,7 +8,6 @@ import (
 	"strings"
 
 	"agentflow-platform/apps/api/internal/domain"
-	"agentflow-platform/apps/api/internal/testsupport/modelstream"
 )
 
 // The fixture checks the actual outgoing prompt and Tool observations. It does
@@ -62,16 +61,6 @@ func (f *browserProvider) knowledgeFilterResponse(w http.ResponseWriter, input b
 		content = fmt.Sprintf(`{"agent_id":%q,"reason":"scoped knowledge reader","confidence":0.99,"scores":[{"agent_id":%q,"score":95,"reason":"scoped knowledge reader"}]}`, matches[0][1], matches[0][1])
 	}
 	response := browserCompletion(content, reason, calls, nil)
-	if input.Stream {
-		stream, err := modelstream.Completion(response)
-		if err != nil {
-			f.reject(w, err.Error())
-			return true
-		}
-		w.Header().Set("Content-Type", "text/event-stream")
-		fmt.Fprint(w, stream)
-	} else {
-		_ = json.NewEncoder(w).Encode(response)
-	}
+	f.writeCompletion(w, input.Stream, response)
 	return true
 }

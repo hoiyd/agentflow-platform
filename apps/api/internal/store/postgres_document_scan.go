@@ -102,6 +102,12 @@ func scanDocumentChunk(row scanner) (domain.DocumentChunk, error) {
 	return chunk, nil
 }
 
+const retrievedDocumentChunkColumns = `
+	d.id, d.workspace_id, d.source_key, d.title, d.version, d.content_hash,
+	d.chunker_version, d.embedding_provider, d.embedding_model, d.embedding_dimensions,
+	d.source_type, d.source_uri, d.mime_type, d.metadata, d.created_at, d.updated_at, d.metadata_schema_version, d.lifecycle,
+	c.id, c.document_id, c.parent_id, c.section_path, c.start_offset, c.end_offset, c.document_version, c.content_hash, c.chunk_index, c.content, c.token_count, c.metadata, c.created_at`
+
 func scanRetrievedDocumentChunk(row scanner) (domain.RetrievedDocumentChunk, error) {
 	var item domain.RetrievedDocumentChunk
 	var workspaceID sql.NullString

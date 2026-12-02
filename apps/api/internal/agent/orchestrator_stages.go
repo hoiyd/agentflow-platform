@@ -76,19 +76,10 @@ func findAgentByID(agents []domain.Agent, id string) (domain.Agent, bool) {
 }
 
 func (r *Runtime) runCollaborationStep(ctx context.Context, events chan<- domain.RunEvent, prepared PreparedCollaborationRun, role string, agentID string, systemPrompt string, input string, query retrievalQuery) (string, error) {
-	step, err := r.store.CreateCollaborationStep(domain.CollaborationStep{
-		RunID:          prepared.Run.ID,
-		ConversationID: prepared.Run.ConversationID,
-		Role:           role,
-		AgentID:        agentID,
-		Status:         domain.CollaborationStepRunning,
-		Input:          input,
+	step, err := r.startStage(ctx, events, prepared.Run, domain.CollaborationStep{
+		Role: role, AgentID: agentID, Input: input,
 	})
 	if err != nil {
-		return "", err
-	}
-	events <- liveStageEvent(step)
-	if err := r.publishStage(ctx, step, domain.EventStageStarted); err != nil {
 		return "", err
 	}
 

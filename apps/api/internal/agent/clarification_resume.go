@@ -2,25 +2,18 @@ package agent
 
 import (
 	"context"
-	"errors"
 
-	"agentflow-platform/apps/api/internal/agent/turn"
 	"agentflow-platform/apps/api/internal/domain"
 )
 
 // ResumeClarification is called only after application admission. The owner
 // is authenticated; the model cannot supply or replace it.
 func (r *Runtime) ResumeClarification(ctx context.Context, owner, workspace, runID, id string) (<-chan domain.RunEvent, <-chan error) {
-	events := make(chan domain.RunEvent)
-	errs := make(chan error, 1)
-	go func() {
-		defer close(events)
-		defer close(errs)
+	return streamRunEvents(func(events chan<- domain.RunEvent, errs chan<- error) {
 		if err := r.resumeClarification(ctx, owner, workspace, runID, id, events); err != nil {
 			errs <- err
 		}
-	}()
-	return events, errs
+	})
 }
 
 func (r *Runtime) resumeClarification(ctx context.Context, owner, workspace, runID, id string, events chan<- domain.RunEvent) (err error) {
@@ -37,13 +30,7 @@ func (r *Runtime) resumeClarification(ctx context.Context, owner, workspace, run
 		return err
 	}
 	record := committed.Clarification
-	// Only a successful claim owns Stage settlement; validation/delegation above
-	// must not settle another execution's Stage. Pending is a new durable pause.
-	defer func() {
-		if err != nil && !turn.IsWaiting(err) && record.StageID != "" {
-			err = errors.Join(err, r.failResumedStage(ctx, runID, record.StageID, err))
-		}
-	}()
+	defer r.settleClaimedStageError(ctx, runID, record.StageID, &err)
 	saved, err := restoreClarificationCheckpoint(committed.Checkpoint, plan.run, record)
 	if err != nil {
 		return err

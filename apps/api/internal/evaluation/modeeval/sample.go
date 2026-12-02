@@ -15,22 +15,10 @@ func (h *host) sample(parent context.Context, data Dataset, opts Options, sample
 	started, before := time.Now(), h.Requests()
 	ctx, cancel := context.WithTimeout(parent, time.Duration(opts.TimeoutMS)*time.Millisecond)
 	defer cancel()
-	conversation, err := h.Storage.CreateConversationInWorkspace(h.Workspace, "Orchestration evaluation")
+	submitted, err := h.SubmitSample(ctx, "Orchestration evaluation", data.Task, sample.Mode)
+	sample.ConversationID, sample.RunID = submitted.ConversationID, submitted.RunID
 	if err != nil {
 		return err
-	}
-	sample.ConversationID = conversation.ID
-	commandErr := h.Request(ctx, http.MethodPost, "/api/chat", domain.ChatRequest{ConversationID: conversation.ID, AgentID: h.AgentID, Message: data.Task, Mode: sample.Mode}, nil)
-	// Read the accepted identity from persistence, not a successful SSE response.
-	// A disconnected or failed observer must not erase an accepted Run.
-	runs, err := h.Storage.ListRunsByWorkspace(h.Workspace)
-	if err != nil {
-		return err
-	}
-	for _, run := range runs {
-		if run.ConversationID == conversation.ID {
-			sample.RunID = run.ID
-		}
 	}
 	if sample.RunID == "" {
 		sample.Status = "failed"
@@ -40,6 +28,7 @@ func (h *host) sample(parent context.Context, data Dataset, opts Options, sample
 		sample.WallMS = time.Since(started).Milliseconds()
 		return nil
 	}
+	commandErr := submitted.CommandError
 	run, err := h.Wait(ctx, sample.RunID)
 	if err != nil {
 		commandErr = err

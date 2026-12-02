@@ -14,7 +14,6 @@ import (
 	"testing"
 
 	"agentflow-platform/apps/api/internal/config"
-	"agentflow-platform/apps/api/internal/testsupport/modelstream"
 	"agentflow-platform/apps/api/internal/tool"
 	"agentflow-platform/apps/api/internal/tool/policy"
 	"github.com/modelcontextprotocol/go-sdk/mcp"
@@ -127,16 +126,6 @@ func (f *browserProvider) mcpResponse(w http.ResponseWriter, input browserModelR
 		content = `{"decision":"stop","reason":"public documentation read","final_answer":"MCP evidence confirmed."}`
 	}
 	completion := browserCompletion(content, reason, calls, nil)
-	if input.Stream {
-		stream, err := modelstream.Completion(completion)
-		if err != nil {
-			f.reject(w, err.Error())
-			return true
-		}
-		w.Header().Set("Content-Type", "text/event-stream")
-		fmt.Fprint(w, stream)
-	} else {
-		json.NewEncoder(w).Encode(completion)
-	}
+	f.writeCompletion(w, input.Stream, completion)
 	return true
 }

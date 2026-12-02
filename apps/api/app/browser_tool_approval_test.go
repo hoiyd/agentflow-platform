@@ -9,7 +9,6 @@ import (
 	"testing"
 
 	"agentflow-platform/apps/api/internal/config"
-	"agentflow-platform/apps/api/internal/testsupport/modelstream"
 	"agentflow-platform/apps/api/internal/tool"
 	"agentflow-platform/apps/api/internal/tool/policy"
 )
@@ -117,16 +116,6 @@ func (f *browserProvider) toolApprovalResponse(w http.ResponseWriter, input brow
 	}
 	reasoning := "APPROVAL_PROTOCOL_CANARY"
 	completion := browserCompletion(content, finish, calls, &reasoning)
-	if input.Stream {
-		stream, err := modelstream.Completion(completion)
-		if err != nil {
-			f.reject(w, err.Error())
-			return true
-		}
-		w.Header().Set("Content-Type", "text/event-stream")
-		fmt.Fprint(w, stream)
-	} else {
-		_ = json.NewEncoder(w).Encode(completion)
-	}
+	f.writeCompletion(w, input.Stream, completion)
 	return true
 }

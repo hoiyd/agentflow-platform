@@ -3,7 +3,6 @@ package agent
 import (
 	"context"
 	"encoding/json"
-	"errors"
 
 	"agentflow-platform/apps/api/internal/agent/turn"
 	"agentflow-platform/apps/api/internal/approval"
@@ -13,15 +12,11 @@ import (
 )
 
 func (r *Runtime) ResumeToolApproval(ctx context.Context, owner, workspace, runID, id string) (<-chan domain.RunEvent, <-chan error) {
-	events, errs := make(chan domain.RunEvent), make(chan error, 1)
-	go func() {
-		defer close(events)
-		defer close(errs)
+	return streamRunEvents(func(events chan<- domain.RunEvent, errs chan<- error) {
 		if err := r.resumeToolApproval(ctx, owner, workspace, runID, id, events); err != nil {
 			errs <- err
 		}
-	}()
-	return events, errs
+	})
 }
 
 func (r *Runtime) resumeToolApproval(ctx context.Context, owner, workspace, runID, id string, events chan<- domain.RunEvent) (resultErr error) {
@@ -74,11 +69,7 @@ func (r *Runtime) resumeToolApproval(ctx context.Context, owner, workspace, runI
 	if err != nil {
 		return err
 	}
-	defer func() {
-		if resultErr != nil && !turn.IsWaiting(resultErr) && record.StageID != "" {
-			resultErr = errors.Join(resultErr, r.failResumedStage(ctx, runID, record.StageID, resultErr))
-		}
-	}()
+	defer r.settleClaimedStageError(ctx, runID, record.StageID, &resultErr)
 	var saved toolApprovalCheckpoint
 	if json.Unmarshal(claimed.Checkpoint, &saved) != nil || saved.Version != 1 || saved.Request.RunID != runID || saved.Request.ConversationID != run.ConversationID || saved.Request.StepID != record.StageID || saved.Request.TurnID != record.TurnID || saved.Request.Agent.ID != agent.ID || saved.Continuation.Approval == nil || saved.Continuation.PendingCallID != record.ToolCallID {
 		return checkpoint.ErrCheckpointStale
@@ -181,12 +172,7 @@ func (r *Runtime) resumeToolApproval(ctx context.Context, owner, workspace, runI
 		return r.resumeAutonomousAfterTurn(ctx, run, step, restored, release, events)
 	}
 	if step.Role == "planner" {
-		waiting, err := r.transitionRun(run, domain.RunWaitingForUser, domain.EventRunWaitingForUser, "", map[string]any{"source": "plan_approval"})
-		if err != nil {
-			return err
-		}
-		events <- liveRunEvent(waiting)
-		return nil
+		return r.waitForPlanApproval(run, events)
 	}
 	steps, err = r.store.ListCollaborationSteps(runID)
 	if err != nil {

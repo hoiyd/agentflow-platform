@@ -5,6 +5,7 @@ import (
 	"log"
 
 	"agentflow-platform/apps/api/internal/domain"
+	"agentflow-platform/apps/api/internal/eventcatalog"
 	"agentflow-platform/apps/api/internal/tool"
 )
 
@@ -15,7 +16,7 @@ type ToolExecutionProgressPayload struct {
 }
 
 func (ToolExecutionProgressPayload) supports(t domain.RunEventType) bool {
-	return t == domain.EventToolProgress
+	return eventcatalog.MatchesPayloadSchema(t, "event.ToolExecutionProgressPayload")
 }
 
 // Persist before the existing Store/Hub publishes. Reconnect and Replay read

@@ -46,16 +46,7 @@ func (s *PostgresStore) ListWorkspaces(ctx context.Context, owner string) ([]dom
 	if err != nil {
 		return nil, err
 	}
-	defer rows.Close()
-	items := []domain.Workspace{}
-	for rows.Next() {
-		item, err := scanWorkspace(rows)
-		if err != nil {
-			return nil, err
-		}
-		items = append(items, item)
-	}
-	return items, rows.Err()
+	return collectRows(rows, scanWorkspace)
 }
 
 func (s *PostgresStore) GetWorkspace(ctx context.Context, owner, id string) (domain.Workspace, error) {

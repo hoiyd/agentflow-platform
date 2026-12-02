@@ -234,28 +234,19 @@ func (r *Runtime) PrepareChatRunWithContract(ctx context.Context, agentID string
 		return PreparedRun{}, err
 	}
 
-	snapshot, err := r.captureRuntimeSnapshot(ChatModeSingle, agent, nil)
-	if err != nil {
-		return PreparedRun{}, err
-	}
-	agent = restoreAgent(snapshot.Agent)
-	run, err := r.createRun(ctx, agent.ID, conversationID, snapshot, contract)
-	if err != nil {
-		return PreparedRun{}, err
-	}
-	agent = restoreAgent(run.RuntimeSnapshot.Agent)
-	run, err = r.startRun(run)
+	prepared, err := r.prepareRun(ctx, ChatModeSingle, agent, nil, conversationID, contract)
 	if err != nil {
 		return PreparedRun{}, err
 	}
 
-	restored, err := r.restoreRuntime(run)
+	restored, err := r.restoreRuntime(prepared.Run)
 	if err != nil {
-		_, _ = r.FailRun(run.ID, err)
+		_, _ = r.FailRun(prepared.Run.ID, err)
 		return PreparedRun{}, err
 	}
 
-	return PreparedRun{Agent: agent, Run: run, Catalog: restored.catalog}, nil
+	prepared.Catalog = restored.catalog
+	return prepared, nil
 }
 
 func (r *Runtime) StreamChat(ctx context.Context, prepared PreparedRun, history []domain.Message, latest string) (<-chan domain.RunEvent, <-chan error) {

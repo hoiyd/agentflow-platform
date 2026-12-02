@@ -20,17 +20,7 @@ func (s *PostgresStore) ListAgents() ([]domain.Agent, error) {
 	if err != nil {
 		return nil, err
 	}
-	defer rows.Close()
-
-	items := []domain.Agent{}
-	for rows.Next() {
-		item, err := scanAgent(rows)
-		if err != nil {
-			return nil, err
-		}
-		items = append(items, item)
-	}
-	return items, rows.Err()
+	return collectRows(rows, scanAgent)
 }
 
 func (s *PostgresStore) CreateAgent(agent domain.Agent) (domain.Agent, error) {
@@ -75,14 +65,7 @@ func (s *PostgresStore) GetAgent(id string) (domain.Agent, bool, error) {
 		SELECT id, COALESCE(workspace_id::text,''), is_template, name, description, system_prompt, routing_hints, tools, skills, memory_enabled, retrieval_enabled, executor, deleted_at, created_at, updated_at, skill_policies
 		FROM agents
 		WHERE id = $1`, id)
-	agent, err := scanAgent(row)
-	if errors.Is(err, sql.ErrNoRows) {
-		return domain.Agent{}, false, nil
-	}
-	if err != nil {
-		return domain.Agent{}, false, err
-	}
-	return agent, true, nil
+	return optionalRow(scanAgent(row))
 }
 
 func (s *PostgresStore) UpdateAgent(agent domain.Agent) (domain.Agent, error) {

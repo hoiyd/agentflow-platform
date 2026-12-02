@@ -5,8 +5,23 @@ package modelstream
 import (
 	"encoding/json"
 	"fmt"
+	"net/http"
 	"strings"
 )
+
+func WriteCompletion(w http.ResponseWriter, stream bool, response any) error {
+	if !stream {
+		_ = json.NewEncoder(w).Encode(response)
+		return nil
+	}
+	body, err := Completion(response)
+	if err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "text/event-stream")
+	_, _ = fmt.Fprint(w, body)
+	return nil
+}
 
 func Completion(response any) (string, error) {
 	var data []byte

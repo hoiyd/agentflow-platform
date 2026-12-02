@@ -1,6 +1,9 @@
 package event
 
-import "agentflow-platform/apps/api/internal/domain"
+import (
+	"agentflow-platform/apps/api/internal/domain"
+	"agentflow-platform/apps/api/internal/eventcatalog"
+)
 
 // ModelReasoningPayload is a sanitized display copy, never continuation state.
 // Text is a bounded replacement, not an answer delta. OutputRecorder commits
@@ -14,8 +17,8 @@ type ModelReasoningPayload struct {
 	Truncated   bool   `json:"truncated,omitempty"`
 }
 
-func (ModelReasoningPayload) supports(eventType domain.RunEventType) bool {
-	return eventType == domain.EventModelReasoning || eventType == domain.EventModelReasoningDelta
+func (ModelReasoningPayload) supports(t domain.RunEventType) bool {
+	return eventcatalog.MatchesPayloadSchema(t, "event.ModelReasoningPayload")
 }
 
 // EventType keeps live batches out of durable history without changing the

@@ -48,11 +48,7 @@ func (s *PostgresStore) SearchDocumentChunks(search domain.DocumentSearch) ([]do
 	}
 
 	query := `
-		SELECT
-			d.id, d.workspace_id, d.source_key, d.title, d.version, d.content_hash,
-			d.chunker_version, d.embedding_provider, d.embedding_model, d.embedding_dimensions,
-			d.source_type, d.source_uri, d.mime_type, d.metadata, d.created_at, d.updated_at, d.metadata_schema_version, d.lifecycle,
-			c.id, c.document_id, c.parent_id, c.section_path, c.start_offset, c.end_offset, c.document_version, c.content_hash, c.chunk_index, c.content, c.token_count, c.metadata, c.created_at,
+		SELECT ` + retrievedDocumentChunkColumns + `,
 			1 - (e.embedding <=> $1::vector) AS similarity,
 			0.03 / (1 + GREATEST(EXTRACT(EPOCH FROM (now() - c.created_at)) / 86400, 0) / 30) AS recency_boost,
 			(1 - (e.embedding <=> $1::vector)) + (0.03 / (1 + GREATEST(EXTRACT(EPOCH FROM (now() - c.created_at)) / 86400, 0) / 30)) AS score
@@ -66,17 +62,7 @@ func (s *PostgresStore) SearchDocumentChunks(search domain.DocumentSearch) ([]do
 	if err != nil {
 		return nil, err
 	}
-	defer rows.Close()
-
-	items := []domain.RetrievedDocumentChunk{}
-	for rows.Next() {
-		item, err := scanRetrievedDocumentChunk(rows)
-		if err != nil {
-			return nil, err
-		}
-		items = append(items, item)
-	}
-	return items, rows.Err()
+	return collectRows(rows, scanRetrievedDocumentChunk)
 }
 
 func (s *PostgresStore) SearchDocumentChunksLexical(search domain.DocumentSearch) ([]domain.RetrievedDocumentChunk, error) {
@@ -116,11 +102,7 @@ func (s *PostgresStore) SearchDocumentChunksLexical(search domain.DocumentSearch
 	))`
 	recencyBoost := `(0.03 / (1 + GREATEST(EXTRACT(EPOCH FROM (now() - c.created_at)) / 86400, 0) / 30))`
 	query := `
-		SELECT
-			d.id, d.workspace_id, d.source_key, d.title, d.version, d.content_hash,
-			d.chunker_version, d.embedding_provider, d.embedding_model, d.embedding_dimensions,
-			d.source_type, d.source_uri, d.mime_type, d.metadata, d.created_at, d.updated_at, d.metadata_schema_version, d.lifecycle,
-			c.id, c.document_id, c.parent_id, c.section_path, c.start_offset, c.end_offset, c.document_version, c.content_hash, c.chunk_index, c.content, c.token_count, c.metadata, c.created_at,
+		SELECT ` + retrievedDocumentChunkColumns + `,
 			0::double precision AS similarity,
 			` + recencyBoost + ` AS recency_boost,
 			` + lexicalScore + ` + ` + recencyBoost + ` AS score

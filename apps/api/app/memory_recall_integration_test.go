@@ -89,17 +89,9 @@ func TestProductionMemoryRecallNoMatch(t *testing.T) {
 		prompts = append(prompts, prompt.String())
 		mu.Unlock()
 		response := browserCompletion("Fixture complete.", "stop", nil, nil)
-		if req.Stream {
-			stream, err := modelstream.Completion(response)
-			if err != nil {
-				http.Error(w, err.Error(), http.StatusInternalServerError)
-				return
-			}
-			w.Header().Set("Content-Type", "text/event-stream")
-			_, _ = fmt.Fprint(w, stream)
-			return
+		if err := modelstream.WriteCompletion(w, req.Stream, response); err != nil {
+			http.Error(w, err.Error(), http.StatusInternalServerError)
 		}
-		_ = json.NewEncoder(w).Encode(response)
 	}))
 	t.Cleanup(provider.Close)
 	cfg := durableTestConfig(t, root, database, routing.RouteConfig{ID: "recall-fixture", BaseURL: provider.URL, RequestTimeoutSeconds: 10})

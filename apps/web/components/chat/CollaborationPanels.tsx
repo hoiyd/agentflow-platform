@@ -42,15 +42,7 @@ export function toCollaborationStepView(step: CollaborationStepView) {
 }
 
 export function upsertCollaborationStep(items: CollaborationStepView[], event: CollaborationStepView) {
-  const next = {
-    role: event.role,
-    agent_id: event.agent_id,
-    status: event.status,
-    iteration: event.iteration,
-    input: event.input,
-    output: event.output,
-    error: event.error
-  };
+  const next = toCollaborationStepView(event);
   const existing = items.findIndex(
     (item) => item.role === event.role && (item.iteration ?? 0) === (event.iteration ?? 0)
   );

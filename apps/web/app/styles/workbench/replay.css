@@ -90,17 +90,6 @@
 .verification-evidence li + li { margin-top: 8px; }
 .verification-evidence p { margin: 4px 0 0; overflow-wrap: anywhere; }
 
-.recoverable-banner {
-  margin-bottom: 20px;
-  border: 1px solid rgba(180, 95, 60, 0.24);
-  border-radius: 8px;
-  background: rgba(255, 249, 239, 0.9);
-  color: var(--accent-dark);
-  font-size: 13px;
-  font-weight: 650;
-  padding: 12px 14px;
-}
-
 .replay-summary {
   display: grid;
   grid-template-columns: repeat(5, minmax(120px, 1fr));
@@ -358,7 +347,6 @@
   background: #edf1f5;
 }
 
-.recoverable-banner,
 .retrieval-overview,
 .metric {
   border-radius: 5px;

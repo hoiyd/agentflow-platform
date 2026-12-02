@@ -13,16 +13,7 @@ func (s *PostgresStore) ListAgentsByWorkspace(workspaceID string) ([]domain.Agen
 	if err != nil {
 		return nil, err
 	}
-	defer rows.Close()
-	items := []domain.Agent{}
-	for rows.Next() {
-		item, err := scanAgent(rows)
-		if err != nil {
-			return nil, err
-		}
-		items = append(items, item)
-	}
-	return items, rows.Err()
+	return collectRows(rows, scanAgent)
 }
 func (s *PostgresStore) GetAgentInWorkspace(workspaceID, id string) (domain.Agent, bool, error) {
 	row := s.db.QueryRow(`SELECT id,COALESCE(workspace_id::text,''),is_template,name,description,system_prompt,routing_hints,tools,skills,memory_enabled,retrieval_enabled,executor,deleted_at,created_at,updated_at,skill_policies

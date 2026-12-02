@@ -25,18 +25,33 @@ func WithFollowupInput(ctx context.Context, id, owner string, allowStopped bool)
 	return context.WithValue(ctx, followupKey{}, followupInput{id, owner, allowStopped})
 }
 
-func (r *Runtime) createRun(ctx context.Context, agentID, conversationID string, snapshot domain.RuntimeSnapshot, contract *domain.CompletionContract) (domain.Run, error) {
+func (r *Runtime) prepareRun(ctx context.Context, mode string, agent domain.Agent, candidates []domain.Agent, conversationID string, contract *domain.CompletionContract) (PreparedRun, error) {
+	snapshot, err := r.captureRuntimeSnapshot(mode, agent, candidates)
+	if err != nil {
+		return PreparedRun{}, err
+	}
 	if err := r.freezeProjectGuidance(ctx, conversationID, &snapshot); err != nil {
-		return domain.Run{}, err
+		return PreparedRun{}, err
 	}
 	if err := freezeKnowledgeScope(ctx, &snapshot); err != nil {
-		return domain.Run{}, err
+		return PreparedRun{}, err
 	}
 	if err := freezeExecutionIntent(ctx, &snapshot); err != nil {
-		return domain.Run{}, err
+		return PreparedRun{}, err
 	}
+	var run domain.Run
 	if input, ok := ctx.Value(followupKey{}).(followupInput); ok && r.inbox != nil {
-		return r.inbox.CreateInputRun(ctx, input.id, input.owner, input.allowStopped, agentID, conversationID, snapshot, contract)
+		run, err = r.inbox.CreateInputRun(ctx, input.id, input.owner, input.allowStopped, snapshot.Agent.ID, conversationID, snapshot, contract)
+	} else {
+		run, err = r.store.CreateRunWithContract(snapshot.Agent.ID, conversationID, snapshot, contract)
 	}
-	return r.store.CreateRunWithContract(agentID, conversationID, snapshot, contract)
+	if err != nil {
+		return PreparedRun{}, err
+	}
+	agent = restoreAgent(run.RuntimeSnapshot.Agent)
+	run, err = r.startRun(run)
+	if err != nil {
+		return PreparedRun{}, err
+	}
+	return PreparedRun{Agent: agent, Run: run}, nil
 }

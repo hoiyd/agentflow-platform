@@ -171,13 +171,3 @@ func isZeroDocumentIndexIdentity(identity domain.DocumentIndexIdentity) bool {
 func DocumentVersionConflict(existing, incoming domain.Document) error {
 	return fmt.Errorf("%w: source_key=%q version=%q", ErrDocumentVersionConflict, incoming.SourceKey, incoming.Version)
 }
-
-func newerDocument(left, right domain.Document) bool {
-	if !left.UpdatedAt.Equal(right.UpdatedAt) {
-		return left.UpdatedAt.After(right.UpdatedAt)
-	}
-	if !left.CreatedAt.Equal(right.CreatedAt) {
-		return left.CreatedAt.After(right.CreatedAt)
-	}
-	return left.ID > right.ID
-}

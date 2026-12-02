@@ -60,16 +60,7 @@ func (s *PostgresStore) ListTaskStateRevisions(conversationID string) ([]domain.
 	if err != nil {
 		return nil, err
 	}
-	defer rows.Close()
-	items := make([]domain.TaskStateRevision, 0)
-	for rows.Next() {
-		item, err := scanTaskStateRevision(rows)
-		if err != nil {
-			return nil, err
-		}
-		items = append(items, item)
-	}
-	return items, rows.Err()
+	return collectRows(rows, scanTaskStateRevision)
 }
 
 func (s *PostgresStore) ApplyTaskStatePatch(conversationID string, patch domain.TaskStatePatch, source domain.TaskStateSource) (domain.TaskStateRevision, error) {
@@ -138,14 +129,10 @@ func (s *PostgresStore) ApplyTaskStatePatch(conversationID string, patch domain.
 	return revision, nil
 }
 
-type taskStateRevisionScanner interface {
-	Scan(...any) error
-}
-
-func scanTaskStateRevision(scanner taskStateRevisionScanner) (domain.TaskStateRevision, error) {
+func scanTaskStateRevision(row scanner) (domain.TaskStateRevision, error) {
 	var revision domain.TaskStateRevision
 	var patchJSON, stateJSON, sourceJSON []byte
-	if err := scanner.Scan(
+	if err := row.Scan(
 		&revision.ID, &revision.WorkspaceID, &revision.ConversationID, &revision.Version,
 		&revision.PreviousVersion, &patchJSON, &stateJSON, &sourceJSON, &revision.CreatedAt,
 	); err != nil {

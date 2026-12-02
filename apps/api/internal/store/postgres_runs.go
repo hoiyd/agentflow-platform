@@ -246,16 +246,7 @@ func (s *PostgresStore) ListVerificationEvidence(runID string) ([]domain.Verific
 	if err != nil {
 		return nil, err
 	}
-	defer rows.Close()
-	items := []domain.VerificationEvidence{}
-	for rows.Next() {
-		item, err := scanVerificationEvidence(rows)
-		if err != nil {
-			return nil, err
-		}
-		items = append(items, item)
-	}
-	return items, rows.Err()
+	return collectRows(rows, scanVerificationEvidence)
 }
 
 func (s *PostgresStore) ListVerificationArtifacts(runID string) ([]domain.VerificationArtifact, error) {
@@ -300,44 +291,22 @@ func (s *PostgresStore) ListStaleRunningRuns(cutoff time.Time) ([]domain.Run, er
 	if err != nil {
 		return nil, err
 	}
-	defer rows.Close()
-
-	items := []domain.Run{}
-	for rows.Next() {
-		run, err := scanRun(rows)
-		if err != nil {
-			return nil, err
-		}
-		items = append(items, run)
-	}
-	return items, rows.Err()
+	return collectRows(rows, scanRun)
 }
 
 func (s *PostgresStore) GetRun(id string) (domain.Run, bool, error) {
-	run, err := scanRun(s.db.QueryRow(`
+	row := s.db.QueryRow(`
 		SELECT id, workspace_id::text, agent_id, conversation_id, status, error, runtime_snapshot, completion_contract, verification_status, started_at, execution_started_at, active_runtime_ms, heartbeat_at, completed_at, created_at, updated_at
 		FROM runs
-		WHERE id = $1`, id))
-	if errors.Is(err, sql.ErrNoRows) {
-		return domain.Run{}, false, nil
-	}
-	if err != nil {
-		return domain.Run{}, false, err
-	}
-	return run, true, nil
+		WHERE id = $1`, id)
+	return optionalRow(scanRun(row))
 }
 
 func (s *PostgresStore) GetRunInWorkspace(workspaceID string, id string) (domain.Run, bool, error) {
-	run, err := scanRun(s.db.QueryRow(`
+	row := s.db.QueryRow(`
 		SELECT id, workspace_id::text, agent_id, conversation_id, status, error, runtime_snapshot, completion_contract, verification_status, started_at, execution_started_at, active_runtime_ms, heartbeat_at, completed_at, created_at, updated_at
-		FROM runs WHERE id = $1 AND workspace_id = $2`, id, NormalizeWorkspaceID(workspaceID)))
-	if errors.Is(err, sql.ErrNoRows) {
-		return domain.Run{}, false, nil
-	}
-	if err != nil {
-		return domain.Run{}, false, err
-	}
-	return run, true, nil
+		FROM runs WHERE id = $1 AND workspace_id = $2`, id, NormalizeWorkspaceID(workspaceID))
+	return optionalRow(scanRun(row))
 }
 
 func (s *PostgresStore) ListRunsByWorkspace(workspaceID string) ([]domain.Run, error) {
@@ -347,16 +316,7 @@ func (s *PostgresStore) ListRunsByWorkspace(workspaceID string) ([]domain.Run, e
 	if err != nil {
 		return nil, err
 	}
-	defer rows.Close()
-	items := []domain.Run{}
-	for rows.Next() {
-		run, scanErr := scanRun(rows)
-		if scanErr != nil {
-			return nil, scanErr
-		}
-		items = append(items, run)
-	}
-	return items, rows.Err()
+	return collectRows(rows, scanRun)
 }
 
 func (s *PostgresStore) scanRunQuery(query string, args ...any) (domain.Run, error) {

@@ -106,17 +106,12 @@ func TestTrustedSkillProgressiveContextAcrossModes(t *testing.T) {
 					content = `{"decision":"stop","reason":"method read","final_answer":"Bounded evidence answer."}`
 				}
 				response := map[string]any{"model": "skill-fixture", "choices": []any{map[string]any{"message": map[string]any{"role": "assistant", "content": content, "tool_calls": calls}, "finish_reason": reason}}, "usage": map[string]int{"prompt_tokens": 40, "completion_tokens": 10, "total_tokens": 50}}
-				if request.Stream {
-					stream, err := modelstream.Completion(response)
-					if err != nil {
-						t.Error(err)
-						w.WriteHeader(500)
-						return
-					}
-					w.Header().Set("Content-Type", "text/event-stream")
-					fmt.Fprint(w, stream)
-				} else {
-					writeJSON(w, 200, response)
+				if !request.Stream {
+					w.Header().Set("Content-Type", "application/json")
+				}
+				if err := modelstream.WriteCompletion(w, request.Stream, response); err != nil {
+					t.Error(err)
+					w.WriteHeader(500)
 				}
 			}))
 			t.Cleanup(server.Close)

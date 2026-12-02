@@ -16,16 +16,7 @@ func (s *PostgresStore) ListConversationsByWorkspace(workspaceID string) ([]doma
 	if err != nil {
 		return nil, err
 	}
-	defer rows.Close()
-	items := []domain.Conversation{}
-	for rows.Next() {
-		var item domain.Conversation
-		if err := rows.Scan(&item.ID, &item.WorkspaceID, &item.Title, &item.CreatedAt, &item.UpdatedAt); err != nil {
-			return nil, err
-		}
-		items = append(items, item)
-	}
-	return items, rows.Err()
+	return collectRows(rows, scanConversation)
 }
 
 func (s *PostgresStore) CreateConversation(title string) (domain.Conversation, error) {
@@ -48,31 +39,22 @@ func (s *PostgresStore) CreateConversationInWorkspace(workspaceID string, title 
 	return conversation, err
 }
 
-func (s *PostgresStore) GetConversation(id string) (domain.Conversation, bool, error) {
+func scanConversation(row scanner) (domain.Conversation, error) {
 	var item domain.Conversation
-	err := s.db.QueryRow(`
+	err := row.Scan(&item.ID, &item.WorkspaceID, &item.Title, &item.CreatedAt, &item.UpdatedAt)
+	return item, err
+}
+
+func (s *PostgresStore) GetConversation(id string) (domain.Conversation, bool, error) {
+	return optionalRow(scanConversation(s.db.QueryRow(`
 		SELECT id, workspace_id::text, title, created_at, updated_at
 		FROM conversations
-		WHERE id = $1`, id).Scan(&item.ID, &item.WorkspaceID, &item.Title, &item.CreatedAt, &item.UpdatedAt)
-	if errors.Is(err, sql.ErrNoRows) {
-		return domain.Conversation{}, false, nil
-	}
-	if err != nil {
-		return domain.Conversation{}, false, err
-	}
-	return item, true, nil
+		WHERE id = $1`, id)))
 }
 
 func (s *PostgresStore) GetConversationInWorkspace(workspaceID string, id string) (domain.Conversation, bool, error) {
-	var item domain.Conversation
-	err := s.db.QueryRow(`SELECT id, workspace_id, title, created_at, updated_at FROM conversations WHERE id = $1 AND workspace_id = $2`, id, NormalizeWorkspaceID(workspaceID)).Scan(&item.ID, &item.WorkspaceID, &item.Title, &item.CreatedAt, &item.UpdatedAt)
-	if errors.Is(err, sql.ErrNoRows) {
-		return domain.Conversation{}, false, nil
-	}
-	if err != nil {
-		return domain.Conversation{}, false, err
-	}
-	return item, true, nil
+	row := s.db.QueryRow(`SELECT id, workspace_id, title, created_at, updated_at FROM conversations WHERE id = $1 AND workspace_id = $2`, id, NormalizeWorkspaceID(workspaceID))
+	return optionalRow(scanConversation(row))
 }
 
 func (s *PostgresStore) DeleteConversation(id string) error {
@@ -107,24 +89,7 @@ func (s *PostgresStore) ListMessages(conversationID string) ([]domain.Message, e
 	if err != nil {
 		return nil, err
 	}
-	defer rows.Close()
-
-	items := []domain.Message{}
-	for rows.Next() {
-		var item domain.Message
-		var citationsJSON, webCitationsJSON []byte
-		if err := rows.Scan(&item.ID, &item.WorkspaceID, &item.ConversationID, &item.Role, &item.Content, &citationsJSON, &webCitationsJSON, &item.CreatedAt); err != nil {
-			return nil, err
-		}
-		if err := json.Unmarshal(citationsJSON, &item.Citations); err != nil {
-			return nil, err
-		}
-		if err := json.Unmarshal(webCitationsJSON, &item.WebCitations); err != nil {
-			return nil, err
-		}
-		items = append(items, item)
-	}
-	return items, rows.Err()
+	return collectRows(rows, scanMessage)
 }
 
 func (s *PostgresStore) ListMessagesInWorkspace(workspaceID string, conversationID string) ([]domain.Message, error) {
@@ -137,23 +102,20 @@ func (s *PostgresStore) ListMessagesInWorkspace(workspaceID string, conversation
 	if err != nil {
 		return nil, err
 	}
-	defer rows.Close()
-	items := []domain.Message{}
-	for rows.Next() {
-		var item domain.Message
-		var citationsJSON, webCitationsJSON []byte
-		if err := rows.Scan(&item.ID, &item.WorkspaceID, &item.ConversationID, &item.Role, &item.Content, &citationsJSON, &webCitationsJSON, &item.CreatedAt); err != nil {
-			return nil, err
-		}
-		if err := json.Unmarshal(citationsJSON, &item.Citations); err != nil {
-			return nil, err
-		}
-		if err := json.Unmarshal(webCitationsJSON, &item.WebCitations); err != nil {
-			return nil, err
-		}
-		items = append(items, item)
+	return collectRows(rows, scanMessage)
+}
+
+func scanMessage(row scanner) (domain.Message, error) {
+	var item domain.Message
+	var citationsJSON, webCitationsJSON []byte
+	if err := row.Scan(&item.ID, &item.WorkspaceID, &item.ConversationID, &item.Role, &item.Content, &citationsJSON, &webCitationsJSON, &item.CreatedAt); err != nil {
+		return domain.Message{}, err
 	}
-	return items, rows.Err()
+	if err := json.Unmarshal(citationsJSON, &item.Citations); err != nil {
+		return domain.Message{}, err
+	}
+	err := json.Unmarshal(webCitationsJSON, &item.WebCitations)
+	return item, err
 }
 
 func (s *PostgresStore) AddMessage(conversationID string, role string, content string) (domain.Message, error) {
@@ -356,10 +318,6 @@ func scanContextCompaction(row contextCompactionScanner) (domain.ContextCompacti
 		return domain.ContextCompaction{}, err
 	}
 	return item, nil
-}
-
-func (s *PostgresStore) getContextCompactionByHash(conversationID, sourceHash string) (domain.ContextCompaction, error) {
-	return scanContextCompaction(s.db.QueryRow(contextCompactionSelect+` WHERE conversation_id = $1 AND source_hash = $2`, conversationID, sourceHash))
 }
 
 func (s *PostgresStore) preparePostgresContextCompaction(compaction domain.ContextCompaction, status domain.ContextCompactionStatus) (domain.ContextCompaction, error) {
