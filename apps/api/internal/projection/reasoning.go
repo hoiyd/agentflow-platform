@@ -2,7 +2,6 @@ package projection
 
 import (
 	"cmp"
-	"encoding/json"
 	"slices"
 
 	"agentflow-platform/apps/api/internal/domain"
@@ -31,9 +30,8 @@ func AttachMessageReasoning(messages []domain.Message, events []domain.RunEvent)
 	seen := map[string]bool{}
 	for _, item := range ordered {
 		if item.Type == domain.EventModelReasoning {
-			encoded, err := json.Marshal(item.Payload)
 			var entry domain.MessageReasoning
-			if err != nil || json.Unmarshal(encoded, &entry) != nil || entry.Status != "complete" || entry.Text == "" || len(entry.Text) > 16384 || entry.ModelCallID == "" || entry.Format == "" || item.RunID == "" || item.TurnID == "" {
+			if domain.DecodeEventValue(item.Payload, &entry) != nil || entry.Status != "complete" || entry.Text == "" || len(entry.Text) > 16384 || entry.ModelCallID == "" || entry.Format == "" || item.RunID == "" || item.TurnID == "" {
 				continue
 			}
 			entry.RunID, entry.TurnID, entry.StageID = item.RunID, item.TurnID, item.StageID

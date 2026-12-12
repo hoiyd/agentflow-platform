@@ -38,23 +38,11 @@ func (s *PostgresStore) GetMemoryDetail(workspaceID, id string) (domain.MemoryDe
 	if err != nil {
 		return domain.MemoryDetail{}, err
 	}
-	rows, err := tx.Query(`SELECT `+memoryChangeColumns+` FROM memory_changes WHERE workspace_id=$1 AND memory_id=$2 ORDER BY version DESC LIMIT 100`, item.WorkspaceID, id)
+	changes, err := queryRows(tx, scanMemoryChange, `SELECT `+memoryChangeColumns+` FROM memory_changes WHERE workspace_id=$1 AND memory_id=$2 ORDER BY version DESC LIMIT 100`, item.WorkspaceID, id)
 	if err != nil {
 		return domain.MemoryDetail{}, err
 	}
-	defer rows.Close()
-	detail := domain.MemoryDetail{Memory: item, Changes: []domain.MemoryChange{}}
-	for rows.Next() {
-		change, err := scanMemoryChange(rows)
-		if err != nil {
-			return domain.MemoryDetail{}, err
-		}
-		detail.Changes = append(detail.Changes, change)
-	}
-	if err := rows.Err(); err != nil {
-		return domain.MemoryDetail{}, err
-	}
-	return detail, tx.Commit()
+	return domain.MemoryDetail{Memory: item, Changes: changes}, tx.Commit()
 }
 
 func (s *PostgresStore) FindMemoryChange(workspaceID, operationID string) (*domain.MemoryChange, error) {

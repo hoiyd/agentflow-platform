@@ -2,7 +2,6 @@ package skill
 
 import (
 	"context"
-	"encoding/json"
 	"slices"
 	"strings"
 
@@ -108,8 +107,7 @@ func (s *Service) Active(ctx context.Context, snapshot *domain.RuntimeSnapshot) 
 		// from the durable Manifest, independently of trimmed resource history.
 		if event.Type == domain.EventContextAssembled {
 			var manifest domain.ContextManifest
-			encoded, _ := json.Marshal(event.Payload["manifest"])
-			if json.Unmarshal(encoded, &manifest) == nil && manifest.AgentID == caller.agentID && manifest.RunID == eventpkg.ScopeFromContext(ctx).RunID {
+			if domain.DecodeEventValue(event.Payload["manifest"], &manifest) == nil && manifest.AgentID == caller.agentID && manifest.RunID == eventpkg.ScopeFromContext(ctx).RunID {
 				for _, entry := range manifest.Entries {
 					if entry.Source != "skill_instructions" || !entry.Selected || entry.Activation != "explicit" {
 						continue
@@ -127,8 +125,7 @@ func (s *Service) Active(ctx context.Context, snapshot *domain.RuntimeSnapshot) 
 			continue
 		}
 		var result loadResult
-		encoded, _ := json.Marshal(event.Payload["result"])
-		if json.Unmarshal(encoded, &result) != nil || result.AgentID != caller.agentID {
+		if domain.DecodeEventValue(event.Payload["result"], &result) != nil || result.AgentID != caller.agentID {
 			continue
 		}
 		for _, item := range bound {

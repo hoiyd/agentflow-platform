@@ -243,10 +243,10 @@ func (s *PostgresStore) CommitContextCompaction(compaction domain.ContextCompact
 		}
 		return existing, domain.RunEvent{}, nil
 	}
-	if _, err = tx.Exec(`SELECT pg_advisory_xact_lock(hashtext($1))`, completion.RunID); err != nil {
+	if err = lockRunEvents(context.Background(), tx, completion.RunID); err != nil {
 		return domain.ContextCompaction{}, domain.RunEvent{}, err
 	}
-	if err = appendRunEvent(tx, &completion, payload); err != nil {
+	if err = appendRunEvent(context.Background(), tx, &completion, payload); err != nil {
 		return domain.ContextCompaction{}, domain.RunEvent{}, err
 	}
 	if err := tx.Commit(); err != nil {

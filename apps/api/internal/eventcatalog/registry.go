@@ -1,7 +1,6 @@
 package eventcatalog
 
 import (
-	"encoding/json"
 	"fmt"
 	"sort"
 	"strings"
@@ -104,11 +103,7 @@ func ValidateEnvelope(item domain.RunEvent) error {
 	}
 	if item.Type == domain.EventToolProgress {
 		var update domain.ToolProgressUpdate
-		data, err := json.Marshal(item.Payload)
-		if err != nil {
-			return err
-		}
-		if err := json.Unmarshal(data, &update); err != nil {
+		if err := domain.DecodeEventValue(item.Payload, &update); err != nil {
 			return err
 		}
 		call, _ := item.Payload["tool_call_id"].(string)
@@ -120,11 +115,7 @@ func ValidateEnvelope(item domain.RunEvent) error {
 	}
 	if item.Type == domain.EventModelOutputCheckpoint {
 		var output domain.PartialOutput
-		data, err := json.Marshal(item.Payload)
-		if err != nil {
-			return err
-		}
-		if err := json.Unmarshal(data, &output); err != nil {
+		if err := domain.DecodeEventValue(item.Payload, &output); err != nil {
 			return err
 		}
 		if output.RunID != item.RunID || output.StageID != item.StageID || output.TurnID != item.TurnID {

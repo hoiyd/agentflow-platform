@@ -78,7 +78,7 @@ func TestProgressDecisionFromPayloadRejectsIncompleteAndDecodesJSONNumbers(t *te
 	if !ok || decision.Count != 2 || !decision.Trackable || !decision.Executed {
 		t.Fatalf("decoded decision=%#v ok=%t", decision, ok)
 	}
-	if intValue(int64(3)) != 3 || intValue("bad") != 0 || boolValue("bad") {
+	if domain.LiveEventInt(int64(3)) != 3 || domain.LiveEventInt("bad") != 0 || boolValue("bad") {
 		t.Fatal("payload scalar conversion mismatch")
 	}
 }

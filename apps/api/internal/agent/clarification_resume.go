@@ -9,10 +9,8 @@ import (
 // ResumeClarification is called only after application admission. The owner
 // is authenticated; the model cannot supply or replace it.
 func (r *Runtime) ResumeClarification(ctx context.Context, owner, workspace, runID, id string) (<-chan domain.RunEvent, <-chan error) {
-	return streamRunEvents(func(events chan<- domain.RunEvent, errs chan<- error) {
-		if err := r.resumeClarification(ctx, owner, workspace, runID, id, events); err != nil {
-			errs <- err
-		}
+	return streamRunEvents(func(events chan<- domain.RunEvent) error {
+		return r.resumeClarification(ctx, owner, workspace, runID, id, events)
 	})
 }
 
@@ -22,8 +20,7 @@ func (r *Runtime) resumeClarification(ctx context.Context, owner, workspace, run
 		return err
 	}
 	if plan.kind == clarificationResumeCollaboration {
-		resumed, failures := r.ResumeRecoverableCollaboration(ctx, runID)
-		return forwardResumedEvents(resumed, failures, events)
+		return r.resumeRecoverableCollaboration(ctx, runID, events)
 	}
 	committed, err := r.clarifications.ClaimClarification(ctx, owner, workspace, runID, id)
 	if err != nil {

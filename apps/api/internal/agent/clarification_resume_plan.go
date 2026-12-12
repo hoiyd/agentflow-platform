@@ -104,9 +104,8 @@ func (r *Runtime) findClarificationReplay(plan clarificationResumePlan, id strin
 	resumedAt := int64(0)
 	for _, item := range items {
 		if item.Type == domain.EventRunResumed && item.Payload["kind"] == "clarification" {
-			data, _ := json.Marshal(item.Payload["clarification"])
 			var q domain.Clarification
-			json.Unmarshal(data, &q)
+			_ = domain.DecodeEventValue(item.Payload["clarification"], &q)
 			if q.ID == id {
 				resumedAt = item.Sequence
 			}

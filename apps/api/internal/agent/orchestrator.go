@@ -73,43 +73,6 @@ type AutonomousProgress struct {
 	StopReason        string
 }
 
-func liveRunEvent(run domain.Run) domain.RunEvent {
-	eventType := domain.EventRunStarted
-	switch run.Status {
-	case domain.RunWaitingForUser:
-		eventType = domain.EventRunWaitingForUser
-	case domain.RunCompleted:
-		eventType = domain.EventRunCompleted
-	case domain.RunFailed, domain.RunFailedRecoverable:
-		eventType = domain.EventRunFailed
-	case domain.RunCanceling:
-		eventType = domain.EventRunCancelRequested
-	case domain.RunCanceled:
-		eventType = domain.EventRunCanceled
-	}
-	return domain.RunEvent{Type: eventType, SchemaVersion: domain.CurrentRunEventSchemaVersion, RunID: run.ID,
-		ConversationID: run.ConversationID, Payload: map[string]any{"status": run.Status, "agent_id": run.AgentID, "error": run.Error}}
-}
-
-func liveStageEvent(step domain.CollaborationStep) domain.RunEvent {
-	eventType := domain.EventStageStarted
-	if step.Status == domain.CollaborationStepCompleted {
-		eventType = domain.EventStageCompleted
-	}
-	if step.Status == domain.CollaborationStepFailed {
-		eventType = domain.EventStageFailed
-	}
-	return domain.RunEvent{Type: eventType, SchemaVersion: domain.CurrentRunEventSchemaVersion, RunID: step.RunID,
-		ConversationID: step.ConversationID, StageID: step.ID, Payload: map[string]any{
-			"name": step.Role, "agent_id": step.AgentID, "status": step.Status, "iteration": step.Iteration,
-			"input": step.Input, "output": step.Output, "error": step.Error,
-		}}
-}
-
-func liveDeltaEvent(runID, delta string) domain.RunEvent {
-	return domain.RunEvent{Type: domain.EventModelDelta, SchemaVersion: domain.CurrentRunEventSchemaVersion, RunID: runID, Payload: map[string]any{"delta": delta}}
-}
-
 func (r *Runtime) PrepareCollaborationRunWithContract(ctx context.Context, agentID string, conversationID string, contract *domain.CompletionContract) (PreparedCollaborationRun, error) {
 	agent, err := r.resolveAgent(agentID, conversationID)
 	if err != nil {
@@ -140,66 +103,54 @@ func (r *Runtime) PrepareCollaborationRunWithContract(ctx context.Context, agent
 }
 
 func (r *Runtime) RunCollaboration(ctx context.Context, prepared PreparedCollaborationRun, task string) (<-chan domain.RunEvent, <-chan error) {
-	return streamRunEvents(func(events chan<- domain.RunEvent, errs chan<- error) {
+	return streamRunEvents(func(events chan<- domain.RunEvent) error {
 		executionCtx, releaseCancellation := r.bindRunCancellation(ctx, prepared.Run.ID)
 		defer releaseCancellation()
 
 		_, err := r.runCollaborationStep(executionCtx, events, prepared, "planner", "", plannerPrompt(), task, userInputRetrievalQuery(task))
 		if err != nil {
-			errs <- err
-			return
+			return err
 		}
 		_, err = r.transitionRun(prepared.Run, domain.RunWaitingForUser, domain.EventRunWaitingForUser, "", nil)
-		if err != nil {
-			errs <- err
-			return
-		}
+		return err
 	})
 }
 
 func (r *Runtime) ContinueCollaboration(ctx context.Context, runID string, plan string, requirements domain.AgentRoutingRequirements) (<-chan domain.RunEvent, <-chan error) {
 	requirements = domain.NormalizeAgentRoutingRequirements(requirements)
-	return streamRunEvents(func(events chan<- domain.RunEvent, errs chan<- error) {
+	return streamRunEvents(func(events chan<- domain.RunEvent) error {
 		run, ok, err := r.store.GetRun(strings.TrimSpace(runID))
 		if err != nil {
-			errs <- rejectRecovery(err)
-			return
+			return rejectRecovery(err)
 		}
 		if !ok {
-			errs <- rejectRecovery(store.ErrNotFound("run"))
-			return
+			return rejectRecovery(store.ErrNotFound("run"))
 		}
 		if run.Status != domain.RunWaitingForUser {
-			errs <- rejectRecovery(fmt.Errorf("run is not waiting for user input"))
-			return
+			return rejectRecovery(fmt.Errorf("run is not waiting for user input"))
 		}
 		executionCtx, releaseCancellation := r.bindRunCancellation(ctx, run.ID)
 		defer releaseCancellation()
 
 		restored, err := r.restoreRuntime(run)
 		if err != nil {
-			errs <- rejectRecovery(err)
-			return
+			return rejectRecovery(err)
 		}
 		if restored.mode != ChatModeMultiAgent {
-			errs <- rejectRecovery(fmt.Errorf("run %s uses %q mode, not %q", run.ID, restored.mode, ChatModeMultiAgent))
-			return
+			return rejectRecovery(fmt.Errorf("run %s uses %q mode, not %q", run.ID, restored.mode, ChatModeMultiAgent))
 		}
 		agents := restored.candidateAgents
 		if len(agents) == 0 {
-			errs <- rejectRecovery(store.ErrNotFound("agent"))
-			return
+			return rejectRecovery(store.ErrNotFound("agent"))
 		}
 
 		steps, err := r.store.ListCollaborationSteps(run.ID)
 		if err != nil {
-			errs <- rejectRecovery(err)
-			return
+			return rejectRecovery(err)
 		}
 		plannerStep, ok := findCollaborationStep(steps, "planner")
 		if !ok {
-			errs <- rejectRecovery(fmt.Errorf("planner step not found"))
-			return
+			return rejectRecovery(fmt.Errorf("planner step not found"))
 		}
 		plan = strings.TrimSpace(plan)
 		if plan == "" {
@@ -208,18 +159,15 @@ func (r *Runtime) ContinueCollaboration(ctx context.Context, runID string, plan 
 		task := plannerStep.Input
 		task, err = r.taskWithClarifications(run.ID, task)
 		if err != nil {
-			errs <- rejectRecovery(err)
-			return
+			return rejectRecovery(err)
 		}
 		run, err = r.transitionRun(run, domain.RunRunning, domain.EventRunResumed, "", nil)
 		if err != nil {
-			errs <- err
-			return
+			return err
 		}
 		updatedPlan, err := r.store.UpdateCollaborationStepOutput(plannerStep.ID, plan)
 		if err != nil {
-			errs <- err
-			return
+			return err
 		}
 		_ = r.runEventSink().Publish(executionCtx, domain.RunEvent{
 			Type: domain.EventRunProgress, RunID: run.ID, ConversationID: run.ConversationID,
@@ -229,9 +177,11 @@ func (r *Runtime) ContinueCollaboration(ctx context.Context, runID string, plan 
 		route, routeErr := r.routeWorkerAgent(executionCtx, run.ID, restored, agents, task, plan, requirements)
 		routerInput := fmt.Sprintf("User task:\n%s\n\nApproved plan:\n%s\n\nRouting requirements:\n%s\n\nCandidate agents:\n%s", task, plan, formatRoutingRequirements(requirements), formatCandidateAgents(agents))
 		routerStatus := domain.CollaborationStepCompleted
+		routerKind := domain.EventStageCompleted
 		routerError := ""
 		if routeErr != nil {
 			routerStatus = domain.CollaborationStepFailed
+			routerKind = domain.EventStageFailed
 			routerError = routeErr.Error()
 		}
 		routerStep, err := r.store.CreateCollaborationStep(domain.CollaborationStep{
@@ -245,39 +195,27 @@ func (r *Runtime) ContinueCollaboration(ctx context.Context, runID string, plan 
 			Error:          routerError,
 		})
 		if err != nil {
-			errs <- err
-			return
+			return err
 		}
-		routerEventType := domain.EventStageCompleted
-		if routeErr != nil {
-			routerEventType = domain.EventStageFailed
-		}
-		if err := r.publishStage(executionCtx, routerStep, routerEventType); err != nil {
-			errs <- err
-			return
+		if err := r.publishStage(executionCtx, routerStep, routerKind); err != nil {
+			return err
 		}
 		if err := r.publishAgentSelection(executionCtx, run, routerStep.ID, route); err != nil {
-			errs <- err
-			return
+			return err
 		}
 		events <- liveStageEvent(routerStep)
 		if routeErr != nil {
-			errs <- routeErr
-			return
+			return routeErr
 		}
 		run, err = r.store.UpdateRunAgent(run.ID, route.Agent.ID)
 		if err != nil {
-			errs <- err
-			return
+			return err
 		}
 		events <- liveRunEvent(run)
 		log.Printf("collaboration_router_decision run_id=%s router_mode=%s selected_agent_id=%s selected_agent_name=%q score=%d confidence=%.2f reason=%q", run.ID, route.Mode, route.Agent.ID, route.Agent.Name, route.Score, route.Confidence, route.Reason)
 
 		prepared := PreparedCollaborationRun{WorkerAgent: route.Agent, Run: run}
-		if err := r.runCollaborationTail(executionCtx, events, prepared, restored.catalog, task, plan, route.Reason, nil); err != nil {
-			errs <- err
-			return
-		}
+		return r.runCollaborationTail(executionCtx, events, prepared, restored.catalog, task, plan, route.Reason, nil)
 	})
 }
 

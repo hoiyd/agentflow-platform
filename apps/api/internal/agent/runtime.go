@@ -250,8 +250,6 @@ func (r *Runtime) PrepareChatRunWithContract(ctx context.Context, agentID string
 }
 
 func (r *Runtime) StreamChat(ctx context.Context, prepared PreparedRun, history []domain.Message, latest string) (<-chan domain.RunEvent, <-chan error) {
-	events := make(chan domain.RunEvent)
-	errs := make(chan error, 1)
 	executionCtx, releaseCancellation := r.bindRunCancellation(ctx, prepared.Run.ID)
 	catalog := prepared.Catalog
 	if catalog == nil {
@@ -267,9 +265,7 @@ func (r *Runtime) StreamChat(ctx context.Context, prepared PreparedRun, history 
 		"configured_tools":   prepared.Agent.Tools,
 		"enabled_tool_count": enabledToolCount(prepared.Catalog),
 	})
-	go func() {
-		defer close(events)
-		defer close(errs)
+	return streamRunEvents(func(events chan<- domain.RunEvent) error {
 		defer releaseCancellation()
 		_, err := r.turnEngine.Execute(executionCtx, turnpkg.Request{
 			RunID:          prepared.Run.ID,
@@ -285,28 +281,9 @@ func (r *Runtime) StreamChat(ctx context.Context, prepared PreparedRun, history 
 				Chunks:   retrievedChunks,
 			},
 			Sink: r.runEventSink(),
-		}, func(event turnpkg.Event) {
-			forwardReasoning(events)(event)
-			if event.Type == turnpkg.EventModelDelta {
-				live := domain.RunEvent{
-					Type:           domain.EventModelDelta,
-					SchemaVersion:  domain.CurrentRunEventSchemaVersion,
-					RunID:          prepared.Run.ID,
-					ConversationID: prepared.Run.ConversationID,
-					Payload:        map[string]any{"delta": event.Delta},
-					Timestamp:      event.Timestamp,
-				}
-				if event.Reset {
-					live.Payload["reset"] = true
-				}
-				events <- live
-			}
-		})
-		if err != nil {
-			errs <- err
-		}
-	}()
-	return events, errs
+		}, chatTurnEvents(prepared.Run.ID, &prepared.Run.ConversationID, events))
+		return err
+	})
 }
 
 func enabledToolCount(catalog *tool.Catalog) int {

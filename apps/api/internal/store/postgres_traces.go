@@ -1,6 +1,7 @@
 package store
 
 import (
+	"context"
 	"database/sql"
 	"encoding/json"
 	"errors"
@@ -9,7 +10,6 @@ import (
 
 	"agentflow-platform/apps/api/internal/budget"
 	"agentflow-platform/apps/api/internal/domain"
-	"agentflow-platform/apps/api/internal/eventcatalog"
 	"agentflow-platform/apps/api/internal/projection"
 	"agentflow-platform/apps/api/internal/redaction"
 )
@@ -85,44 +85,35 @@ func (s *PostgresStore) CreateRunEvent(event domain.RunEvent) (domain.RunEvent, 
 		return domain.RunEvent{}, err
 	}
 	defer tx.Rollback()
-	if _, err = tx.Exec(`SELECT pg_advisory_xact_lock(hashtext($1))`, event.RunID); err != nil {
+	if err = lockRunEvents(context.Background(), tx, event.RunID); err != nil {
 		return domain.RunEvent{}, err
 	}
-	if err = appendRunEvent(tx, &event, payload); err != nil {
+	if err = appendRunEvent(context.Background(), tx, &event, payload); err != nil {
 		return domain.RunEvent{}, err
 	}
 	return event, tx.Commit()
 }
 
-// The caller holds the Run's event sequence lock in this transaction.
-func appendRunEvent(tx *sql.Tx, event *domain.RunEvent, payload []byte) error {
-	return tx.QueryRow(`
+func lockRunEvents(ctx context.Context, tx *sql.Tx, runID string) error {
+	_, err := tx.ExecContext(ctx, `SELECT pg_advisory_xact_lock(hashtext($1))`, runID)
+	return err
+}
+
+// Callers hold the stream lock. Only transition and repair batches already
+// have a sequence assigned under that lock; ordinary appends use zero.
+func appendRunEvent(ctx context.Context, tx *sql.Tx, event *domain.RunEvent, payload []byte) error {
+	return tx.QueryRowContext(ctx, `
 		INSERT INTO run_events (id, run_id, conversation_id, stage_id, turn_id, parent_event_id, type, schema_version, sequence, payload, timestamp)
 		VALUES ($1,$2,NULLIF($3,''),NULLIF($4,''),NULLIF($5,''),NULLIF($6,''),$7,$8,
-			(SELECT COALESCE(MAX(sequence),0)+1 FROM run_events WHERE run_id=$2),$9,$10)
+			COALESCE(NULLIF($9::bigint,0),(SELECT COALESCE(MAX(sequence),0)+1 FROM run_events WHERE run_id=$2)),$10,$11)
 		RETURNING sequence`, event.ID, event.RunID, event.ConversationID, event.StageID, event.TurnID,
-		event.ParentEventID, string(event.Type), event.SchemaVersion, payload, event.Timestamp).Scan(&event.Sequence)
+		event.ParentEventID, string(event.Type), event.SchemaVersion, event.Sequence, payload, event.Timestamp).Scan(&event.Sequence)
 }
 
 func preparePostgresRunEvent(event domain.RunEvent, now time.Time) (domain.RunEvent, []byte, error) {
-	event.ID = strings.TrimSpace(event.ID)
-	if event.ID == "" {
-		event.ID = NewID("event")
-	}
-	if event.Type == "" {
-		return domain.RunEvent{}, nil, errors.New("run event type is required")
-	}
-	if event.SchemaVersion == 0 {
-		event.SchemaVersion = domain.CurrentRunEventSchemaVersion
-	}
-	if event.Payload == nil {
-		event.Payload = map[string]any{}
-	}
 	event.Payload, _ = redaction.Map(event.Payload)
-	if event.Timestamp.IsZero() {
-		event.Timestamp = now
-	}
-	if err := eventcatalog.ValidateDurableFact(event); err != nil {
+	event, err := PrepareRunEvent(event, 0, now)
+	if err != nil {
 		return domain.RunEvent{}, nil, err
 	}
 	payload, err := json.Marshal(event.Payload)
@@ -132,64 +123,34 @@ func preparePostgresRunEvent(event domain.RunEvent, now time.Time) (domain.RunEv
 	return event, payload, nil
 }
 
+const eventColumns = "e.id,e.run_id,e.conversation_id,e.stage_id,e.turn_id,e.parent_event_id,e.type,e.schema_version,e.sequence,e.payload,e.timestamp"
+
 func (s *PostgresStore) ListRunEvents(runID string) ([]domain.RunEvent, error) {
-	rows, err := s.db.Query(`SELECT id,run_id,conversation_id,stage_id,turn_id,parent_event_id,type,schema_version,sequence,payload,timestamp FROM run_events WHERE run_id=$1 ORDER BY sequence`, runID)
-	if err != nil {
-		return nil, err
-	}
-	return scanRunEvents(rows)
+	return queryRows(s.db, scanRunEvent, `SELECT `+eventColumns+` FROM run_events e WHERE e.run_id=$1 ORDER BY e.sequence`, runID)
 }
 
 func (s *PostgresStore) ListConversationRunEvents(conversationID string) ([]domain.RunEvent, error) {
-	rows, err := s.db.Query(`
-		SELECT e.id,e.run_id,e.conversation_id,e.stage_id,e.turn_id,e.parent_event_id,e.type,e.schema_version,e.sequence,e.payload,e.timestamp
-		FROM run_events e
+	return queryRows(s.db, scanRunEvent, `
+		SELECT `+eventColumns+` FROM run_events e
 		JOIN runs r ON r.id = e.run_id
 		WHERE r.conversation_id=$1
 		ORDER BY e.timestamp,e.run_id,e.sequence`, conversationID)
-	if err != nil {
-		return nil, err
-	}
-	return scanRunEvents(rows)
 }
 
-type runEventRows interface {
-	Next() bool
-	Scan(...any) error
-	Close() error
-	Err() error
-}
-
-func scanRunEvents(rows runEventRows) ([]domain.RunEvent, error) {
-	defer rows.Close()
-	items := []domain.RunEvent{}
-	for rows.Next() {
-		var item domain.RunEvent
-		var conversationID, stageID, turnID, parentID sql.NullString
-		var eventType string
-		var payload []byte
-		if err := rows.Scan(&item.ID, &item.RunID, &conversationID, &stageID, &turnID, &parentID, &eventType, &item.SchemaVersion, &item.Sequence, &payload, &item.Timestamp); err != nil {
-			return nil, err
-		}
-		if conversationID.Valid {
-			item.ConversationID = conversationID.String
-		}
-		if stageID.Valid {
-			item.StageID = stageID.String
-		}
-		if turnID.Valid {
-			item.TurnID = turnID.String
-		}
-		if parentID.Valid {
-			item.ParentEventID = parentID.String
-		}
-		item.Type = domain.RunEventType(eventType)
-		if err := json.Unmarshal(payload, &item.Payload); err != nil {
-			return nil, err
-		}
-		items = append(items, item)
+func scanRunEvent(row scanner) (domain.RunEvent, error) {
+	var item domain.RunEvent
+	var conversationID, stageID, turnID, parentID sql.NullString
+	var eventType string
+	var payload []byte
+	if err := row.Scan(&item.ID, &item.RunID, &conversationID, &stageID, &turnID, &parentID, &eventType,
+		&item.SchemaVersion, &item.Sequence, &payload, &item.Timestamp); err != nil {
+		return item, err
 	}
-	return items, rows.Err()
+	item.ConversationID, item.StageID = conversationID.String, stageID.String
+	item.TurnID, item.ParentEventID = turnID.String, parentID.String
+	item.Type = domain.RunEventType(eventType)
+	err := json.Unmarshal(payload, &item.Payload)
+	return item, err
 }
 
 func (s *PostgresStore) ApplyRunUsage(entry domain.RunUsageEntry) (domain.RunUsageLedger, bool, error) {
@@ -208,7 +169,7 @@ func (s *PostgresStore) ApplyRunUsage(entry domain.RunUsageEntry) (domain.RunUsa
 		return domain.RunUsageLedger{}, false, err
 	}
 	defer func() { _ = tx.Rollback() }()
-	if _, err = tx.Exec(`SELECT pg_advisory_xact_lock(hashtext($1))`, entry.RunID); err != nil {
+	if err = lockRunEvents(context.Background(), tx, entry.RunID); err != nil {
 		return domain.RunUsageLedger{}, false, err
 	}
 	entries, err := listRunUsageEntries(tx, entry.RunID)
@@ -280,44 +241,33 @@ func (s *PostgresStore) GetRunUsageLedger(runID string) (domain.RunUsageLedger, 
 	return budget.BuildLedger(runID, RunBudget(run), entries), true, nil
 }
 
-type usageQueryer interface {
-	Query(string, ...any) (*sql.Rows, error)
-}
-
-func listRunUsageEntries(queryer usageQueryer, runID string) ([]domain.RunUsageEntry, error) {
-	rows, err := queryer.Query(`
+func listRunUsageEntries(db rowQueryer, runID string) ([]domain.RunUsageEntry, error) {
+	return queryRows(db, scanRunUsageEntry, `
 		SELECT id, run_id, operation_id, COALESCE(stage_id,''), COALESCE(turn_id,''),
 			kind, purpose, model, tool_name, model_calls, tool_calls, prompt_tokens,
 			completion_tokens, total_tokens, estimated_cost_micros, estimated, timestamp, breakdown, cost_details
 		FROM run_usage_entries WHERE run_id = $1 ORDER BY timestamp, id`, runID)
-	if err != nil {
-		return nil, err
+}
+
+func scanRunUsageEntry(row scanner) (domain.RunUsageEntry, error) {
+	var entry domain.RunUsageEntry
+	var kind, purpose string
+	var breakdown, costDetails []byte
+	if err := row.Scan(
+		&entry.ID, &entry.RunID, &entry.OperationID, &entry.StageID, &entry.TurnID,
+		&kind, &purpose, &entry.Model, &entry.ToolName, &entry.ModelCalls, &entry.ToolCalls,
+		&entry.PromptTokens, &entry.CompletionTokens, &entry.TotalTokens,
+		&entry.EstimatedCostMicros, &entry.Estimated, &entry.Timestamp, &breakdown, &costDetails,
+	); err != nil {
+		return entry, err
 	}
-	defer rows.Close()
-	entries := []domain.RunUsageEntry{}
-	for rows.Next() {
-		var entry domain.RunUsageEntry
-		var kind, purpose string
-		var breakdown, costDetails []byte
-		if err := rows.Scan(
-			&entry.ID, &entry.RunID, &entry.OperationID, &entry.StageID, &entry.TurnID,
-			&kind, &purpose, &entry.Model, &entry.ToolName, &entry.ModelCalls, &entry.ToolCalls,
-			&entry.PromptTokens, &entry.CompletionTokens, &entry.TotalTokens,
-			&entry.EstimatedCostMicros, &entry.Estimated, &entry.Timestamp, &breakdown, &costDetails,
-		); err != nil {
-			return nil, err
-		}
-		entry.Kind = domain.RunUsageEntryKind(kind)
-		if err := json.Unmarshal(breakdown, &entry.Breakdown); err != nil {
-			return nil, err
-		}
-		if err := json.Unmarshal(costDetails, &entry.CostDetails); err != nil {
-			return nil, err
-		}
-		entry.Purpose = domain.RunUsagePurpose(purpose)
-		entries = append(entries, entry)
+	entry.Kind = domain.RunUsageEntryKind(kind)
+	entry.Purpose = domain.RunUsagePurpose(purpose)
+	if err := json.Unmarshal(breakdown, &entry.Breakdown); err != nil {
+		return entry, err
 	}
-	return entries, rows.Err()
+	err := json.Unmarshal(costDetails, &entry.CostDetails)
+	return entry, err
 }
 
 func (s *PostgresStore) GetRunReplay(runID string) (domain.RunReplay, bool, error) {

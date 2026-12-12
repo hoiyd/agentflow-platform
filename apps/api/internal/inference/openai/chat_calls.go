@@ -4,6 +4,7 @@ import (
 	"context"
 
 	"agentflow-platform/apps/api/internal/budget"
+	"agentflow-platform/apps/api/internal/event"
 	"agentflow-platform/apps/api/internal/inference/provider"
 	"agentflow-platform/apps/api/internal/redaction"
 )
@@ -67,12 +68,7 @@ func (c *Client) streamPrepared(ctx context.Context, prepared provider.PreparedC
 		start["enabled_tools"] = toolNames(definitions)
 	}
 	if toolRound || kind == provider.ChatStreamAnswer {
-		if len(trace.Memories) > 0 {
-			start["retrieved_memories"] = retrievedMemoryPayload(trace.Memories)
-		}
-		if len(trace.Knowledge) > 0 {
-			start["retrieved_chunks"] = retrievedChunkPayload(trace.Knowledge)
-		}
+		event.ChatRetrieval.AddTo(start, trace.Memories, trace.Knowledge)
 	}
 	manifest := prepared.Manifest
 	span := trace.Recorder.LLMStart(ctx, trace.RunID, trace.StepID, mergePayload(start, contextTracePayload(manifest)))

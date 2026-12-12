@@ -2,7 +2,6 @@ package agent
 
 import (
 	"context"
-	"encoding/json"
 	"log"
 	"time"
 
@@ -82,25 +81,9 @@ func (r *Runtime) maxObservedPromptTokens(runID string) int {
 		if runEvent.Type != domain.EventModelCompleted {
 			continue
 		}
-		if tokens := payloadInt(runEvent.Payload["prompt_tokens"]); tokens > maxTokens {
+		if tokens := domain.EventInt(runEvent.Payload["prompt_tokens"]); tokens > maxTokens {
 			maxTokens = tokens
 		}
 	}
 	return maxTokens
-}
-
-func payloadInt(value any) int {
-	switch typed := value.(type) {
-	case int:
-		return typed
-	case int64:
-		return int(typed)
-	case float64:
-		return int(typed)
-	case json.Number:
-		parsed, _ := typed.Int64()
-		return int(parsed)
-	default:
-		return 0
-	}
 }

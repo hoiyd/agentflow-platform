@@ -2,7 +2,6 @@ package rag
 
 import (
 	"agentflow-platform/apps/api/internal/domain"
-	"encoding/json"
 	"fmt"
 	"strconv"
 	"strings"
@@ -50,8 +49,7 @@ func RunCitationReservations(events []domain.RunEvent) []domain.RAGCitation {
 				continue
 			}
 			var output domain.KnowledgeToolSearchResult
-			data, _ := json.Marshal(event.Payload["result"])
-			if json.Unmarshal(data, &output) != nil {
+			if domain.DecodeEventValue(event.Payload["result"], &output) != nil {
 				continue
 			}
 			items := []domain.RetrievedDocumentChunk{}
@@ -86,8 +84,7 @@ func CitationSourcesFromEvents(events []domain.RunEvent) []domain.RAGCitation {
 		var candidates []domain.RAGCitation
 		switch event.Type {
 		case domain.EventRetrievalCompleted:
-			data, _ := json.Marshal(event.Payload["citation_sources"])
-			_ = json.Unmarshal(data, &candidates)
+			_ = domain.DecodeEventValue(event.Payload["citation_sources"], &candidates)
 		case domain.EventToolCompleted:
 			result, ok := KnowledgeReadFromEvent(event)
 			if !ok {
@@ -117,9 +114,8 @@ func KnowledgeReadFromEvent(event domain.RunEvent) (domain.KnowledgeToolReadResu
 	if event.Type != domain.EventToolCompleted || event.ID == "" || event.Payload["tool_name"] != domain.KnowledgeReadToolName || event.Payload["truncated"] == true || event.Payload["error"] != "" && event.Payload["error"] != nil {
 		return domain.KnowledgeToolReadResult{}, false
 	}
-	data, err := json.Marshal(event.Payload["result"])
 	var result domain.KnowledgeToolReadResult
-	if err != nil || json.Unmarshal(data, &result) != nil || result.Content == "" || result.Source.SourceID == "" || result.Source.ChunkID == "" {
+	if domain.DecodeEventValue(event.Payload["result"], &result) != nil || result.Content == "" || result.Source.SourceID == "" || result.Source.ChunkID == "" {
 		return domain.KnowledgeToolReadResult{}, false
 	}
 	result.Source.RunID = event.RunID

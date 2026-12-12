@@ -1,8 +1,6 @@
 package agent
 
 import (
-	"encoding/json"
-
 	"agentflow-platform/apps/api/internal/approval"
 	"agentflow-platform/apps/api/internal/domain"
 )
@@ -34,9 +32,8 @@ func (r *Runtime) completedToolApproval(run domain.Run, record domain.ToolApprov
 	completed := false
 	for _, item := range items {
 		if item.Type == domain.EventRunResumed && item.Payload["kind"] == "tool_approval" {
-			data, _ := json.Marshal(item.Payload["approval"])
 			var current domain.ToolApproval
-			if json.Unmarshal(data, &current) != nil {
+			if domain.DecodeEventValue(item.Payload["approval"], &current) != nil {
 				return "", false, approval.ErrConflict
 			}
 			if current.ID == record.ID {

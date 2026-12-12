@@ -22,13 +22,7 @@ func withRequestManifest(ctx context.Context, manifest domain.ContextManifest) c
 	if manifestID == "" {
 		return ctx
 	}
-	breakdown := map[string]int{}
-	for _, entry := range manifest.Entries {
-		if entry.Selected && entry.EstimatedTokens > 0 {
-			breakdown[entry.Source] += entry.EstimatedTokens
-		}
-	}
-	return context.WithValue(ctx, requestManifestKey{}, requestManifest{id: manifestID, sourceTokenBreakdown: breakdown})
+	return context.WithValue(ctx, requestManifestKey{}, requestManifest{id: manifestID, sourceTokenBreakdown: manifest.TokensBySource(true)})
 }
 
 func requestManifestFromContext(ctx context.Context) requestManifest {

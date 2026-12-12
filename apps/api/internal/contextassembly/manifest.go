@@ -7,10 +7,11 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"fmt"
+	"math"
 	"slices"
 	"time"
-	"unicode/utf8"
 
+	"agentflow-platform/apps/api/internal/contextbudget"
 	"agentflow-platform/apps/api/internal/domain"
 	eventpkg "agentflow-platform/apps/api/internal/event"
 )
@@ -44,20 +45,7 @@ func newManifest(ctx context.Context, model string, config domain.ContextAssembl
 
 func compactText(value string, maxTokens int) string {
 	marker := fmt.Sprintf("\n...[tool result compacted; original_bytes=%d]...\n", len(value))
-	runes := []rune(value)
-	low, high := 0, len(runes)
-	for low < high {
-		mid := (low + high + 1) / 2
-		head := (mid * 2) / 3
-		candidate := string(runes[:head]) + marker + string(runes[len(runes)-(mid-head):])
-		if EstimateTokens(candidate) <= maxTokens {
-			low = mid
-		} else {
-			high = mid - 1
-		}
-	}
-	head := (low * 2) / 3
-	return string(runes[:head]) + marker + string(runes[len(runes)-(low-head):])
+	return contextbudget.HeadTail(value, marker, math.MaxInt, maxTokens)
 }
 
 func publishManifest(ctx context.Context, sink eventpkg.Sink, manifest domain.ContextManifest) error {
@@ -111,21 +99,7 @@ func messageContentBytes(message Message) int {
 }
 
 func EstimateTokens(value string) int {
-	if value == "" {
-		return 0
-	}
-	asciiBytes := 0
-	nonASCII := 0
-	for len(value) > 0 {
-		r, size := utf8.DecodeRuneInString(value)
-		if r <= 127 {
-			asciiBytes += size
-		} else {
-			nonASCII++
-		}
-		value = value[size:]
-	}
-	return max(1, (asciiBytes+3)/4+nonASCII)
+	return contextbudget.EstimateTokens(value)
 }
 
 func appendCandidateEntries(entries []domain.ContextManifestEntry, items []candidate) []domain.ContextManifestEntry {

@@ -19,43 +19,43 @@ func (r *Runtime) heartbeatRun(runID string) error {
 	return err
 }
 
-func (r *Runtime) stopIfCanceled(events chan<- domain.RunEvent, runID string) (bool, error) {
+func (r *Runtime) stopIfCanceled(events chan<- domain.RunEvent, runID string) error {
 	run, ok, err := r.store.GetRun(runID)
 	if err != nil {
-		return false, err
+		return err
 	}
 	if !ok {
-		return false, nil
+		return nil
 	}
 	if run.Status != domain.RunCanceling && run.Status != domain.RunCanceled {
-		return false, nil
+		return nil
 	}
 	if run.Status == domain.RunCanceling {
 		result, settleErr := r.settleRun(domain.RunTransition{RunID: run.ID, To: domain.RunCanceled, EventType: domain.EventRunCanceled, Error: "canceled by user"}, false, nil)
 		run, err = result.Run, settleErr
 		if err != nil {
-			return false, err
+			return err
 		}
 	}
 	log.Printf("autonomous_canceled run_id=%s", run.ID)
 	events <- liveRunEvent(run)
-	return true, errRunCanceled
+	return errRunCanceled
 }
 
-func (r *Runtime) stopAutonomousStageIfCanceled(ctx context.Context, events chan<- domain.RunEvent, step domain.CollaborationStep) (bool, error) {
+func (r *Runtime) stopAutonomousStageIfCanceled(ctx context.Context, events chan<- domain.RunEvent, step domain.CollaborationStep) error {
 	run, ok, err := r.store.GetRun(step.RunID)
 	if err != nil || !ok {
-		return false, err
+		return err
 	}
 	if run.Status != domain.RunCanceling && run.Status != domain.RunCanceled {
-		return false, nil
+		return nil
 	}
 	stageErr := r.persistFailedStage(ctx, step, errRunCanceled, events)
-	stopped, stopErr := r.stopIfCanceled(events, step.RunID)
+	stopErr := r.stopIfCanceled(events, step.RunID)
 	if stageErr == nil {
-		return stopped, stopErr
+		return stopErr
 	}
-	return stopped, errors.Join(stopErr, stageErr)
+	return errors.Join(stopErr, stageErr)
 }
 
 func limitStopReason(limits AutonomousLimits, outputChars int) string {

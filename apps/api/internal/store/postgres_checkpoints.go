@@ -2,6 +2,7 @@ package store
 
 import (
 	"bytes"
+	"context"
 	"database/sql"
 	"encoding/json"
 	"errors"
@@ -20,7 +21,7 @@ func (s *PostgresStore) SaveStageCheckpoint(checkpoint domain.StageCheckpoint) (
 		return domain.StageCheckpoint{}, err
 	}
 	defer func() { _ = tx.Rollback() }()
-	if _, err := tx.Exec(`SELECT pg_advisory_xact_lock(hashtext($1))`, checkpoint.RunID); err != nil {
+	if err := lockRunEvents(context.Background(), tx, checkpoint.RunID); err != nil {
 		return domain.StageCheckpoint{}, err
 	}
 	existing, found, err := getStageCheckpoint(tx, checkpoint.RunID, checkpoint.StageID, true)
@@ -162,7 +163,7 @@ func (s *PostgresStore) CommitToolEffectReconciliation(mutation domain.ToolEffec
 		return domain.ToolEffectRecord{}, domain.RunEvent{}, false, err
 	}
 	defer func() { _ = tx.Rollback() }()
-	if _, err := tx.Exec(`SELECT pg_advisory_xact_lock(hashtext($1))`, mutation.Event.RunID); err != nil {
+	if err := lockRunEvents(context.Background(), tx, mutation.Event.RunID); err != nil {
 		return domain.ToolEffectRecord{}, domain.RunEvent{}, false, err
 	}
 	var duplicate bool
@@ -225,7 +226,7 @@ func (s *PostgresStore) CommitToolEffectReconciliation(mutation domain.ToolEffec
 	if err != nil {
 		return domain.ToolEffectRecord{}, domain.RunEvent{}, false, err
 	}
-	if err = appendRunEvent(tx, &createdEvent, payload); err != nil {
+	if err = appendRunEvent(context.Background(), tx, &createdEvent, payload); err != nil {
 		return domain.ToolEffectRecord{}, domain.RunEvent{}, false, err
 	}
 	if err := tx.Commit(); err != nil {

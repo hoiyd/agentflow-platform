@@ -1,8 +1,6 @@
 package event
 
 import (
-	"encoding/json"
-
 	"agentflow-platform/apps/api/internal/domain"
 )
 
@@ -20,8 +18,7 @@ func verificationBoundary(run domain.Run, boundary domain.RunEvent, events []dom
 		SubjectHash        string                    `json:"subject_hash"`
 		Attempt            int                       `json:"attempt"`
 	}
-	data, err := json.Marshal(boundary.Payload)
-	if err != nil || json.Unmarshal(data, &result) != nil {
+	if domain.DecodeEventValue(boundary.Payload, &result) != nil {
 		return false
 	}
 	switch boundary.Type {
@@ -48,8 +45,7 @@ func verificationBoundary(run domain.Run, boundary domain.RunEvent, events []dom
 			SubjectHash     string `json:"subject_hash"`
 			Attempt         int    `json:"attempt"`
 		}
-		data, err := json.Marshal(item.Payload)
-		if err != nil || json.Unmarshal(data, &request) != nil || item.RunID != run.ID || request.ContractID != contract.ID || request.ContractVersion != contract.Version || request.ContractHash != contract.Hash || request.SubjectHash == "" || request.Attempt < 1 {
+		if domain.DecodeEventValue(item.Payload, &request) != nil || item.RunID != run.ID || request.ContractID != contract.ID || request.ContractVersion != contract.Version || request.ContractHash != contract.Hash || request.SubjectHash == "" || request.Attempt < 1 {
 			return false
 		}
 		if boundary.Type == domain.EventRunRevisionRequested && (result.Attempt != request.Attempt || result.SubjectHash != request.SubjectHash) {
@@ -74,8 +70,7 @@ func verificationBoundary(run domain.Run, boundary domain.RunEvent, events []dom
 				domain.VerificationEvidence
 				EvidenceID string `json:"evidence_id"`
 			}
-			data, err := json.Marshal(observed.Payload)
-			if err != nil || json.Unmarshal(data, &evidence) != nil || evidence.EvidenceID == "" || evidence.Status != status || evidence.ContractID != request.ContractID || evidence.ContractVersion != request.ContractVersion || evidence.SubjectHash != request.SubjectHash || evidence.Attempt != request.Attempt {
+			if domain.DecodeEventValue(observed.Payload, &evidence) != nil || evidence.EvidenceID == "" || evidence.Status != status || evidence.ContractID != request.ContractID || evidence.ContractVersion != request.ContractVersion || evidence.SubjectHash != request.SubjectHash || evidence.Attempt != request.Attempt {
 				continue
 			}
 			for _, spec := range contract.Verifiers {

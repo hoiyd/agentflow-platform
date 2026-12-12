@@ -110,7 +110,7 @@ func (r *OutputRecorder) acceptLocked(item domain.RunEvent) error {
 		r.round++
 		r.modelCallID = modelCall
 	}
-	attempt := outputInt(item.Payload["attempt"])
+	attempt := domain.LiveEventInt(item.Payload["attempt"])
 	if item.Type != domain.EventModelDelta {
 		channel, key = "reasoning", "reasoning:"+modelCall
 	}
@@ -295,16 +295,4 @@ func utf8Prefix(text string, limit int) string {
 		limit--
 	}
 	return text[:limit]
-}
-
-func outputInt(value any) int {
-	switch n := value.(type) {
-	case int:
-		return n
-	case int64:
-		return int(n)
-	case float64:
-		return int(n)
-	}
-	return 0
 }

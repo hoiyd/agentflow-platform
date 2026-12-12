@@ -331,7 +331,7 @@ func clarificationEvent(ctx context.Context, tx *sql.Tx, c *clarification.Mutati
 		data, _ = json.Marshal(map[string]any{"name": role, "agent_id": agent, "input": input, "iteration": iteration, "clarification_id": c.ID})
 	}
 	// Use the existing durable sequence lock; checkpoint bytes are never events.
-	if err := lockInterruptEvents(ctx, tx, c.RunID); err != nil {
+	if err := lockRunEvents(ctx, tx, c.RunID); err != nil {
 		return err
 	}
 	item := domain.RunEvent{ID: NewID("event"), RunID: c.RunID, ConversationID: c.ConversationID, StageID: c.StageID, TurnID: c.TurnID, Type: kind, SchemaVersion: 1, Timestamp: time.Now().UTC()}

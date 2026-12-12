@@ -9,6 +9,7 @@ import (
 	"testing"
 
 	"agentflow-platform/apps/api/internal/domain"
+	"agentflow-platform/apps/api/internal/event"
 	"agentflow-platform/apps/api/internal/rag"
 )
 
@@ -228,7 +229,7 @@ func TestRetrieveContextDegradesMemoryRecallFailureToEmptySet(t *testing.T) {
 }
 
 func TestRetrievedChunkTraceItemsIncludesMergedContextSources(t *testing.T) {
-	items := retrievedChunkTraceItems([]domain.RetrievedDocumentChunk{{
+	items := event.RuntimeRetrieval.Chunks([]domain.RetrievedDocumentChunk{{
 		Document:         domain.Document{ID: "doc-1", Title: "Runbook"},
 		Chunk:            domain.DocumentChunk{ID: "context_merged_1", DocumentID: "doc-1", Content: "merged context", TokenCount: 5},
 		ContextRole:      domain.ContextRoleMatchedChild,

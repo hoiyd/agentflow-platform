@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"agentflow-platform/apps/api/internal/domain"
+	"agentflow-platform/apps/api/internal/event"
 	"agentflow-platform/apps/api/internal/inference/provider"
 )
 
@@ -105,7 +106,7 @@ func TestClientHelperContracts(t *testing.T) {
 		t.Fatalf("blank current input should not append: %#v", got)
 	}
 
-	payload := retrievedMemoryPayload([]domain.RetrievedMemory{{
+	payload := event.ChatRetrieval.Memories([]domain.RetrievedMemory{{
 		Memory:     domain.Memory{ID: "memory-1", Kind: "fact", Content: strings.Repeat("x", 1300), Metadata: map[string]any{"topic": "coverage"}, ConversationID: "conversation-1", RunID: "run-1"},
 		Similarity: 0.8, RecencyBoost: 0.1, Score: 0.9,
 	}})
@@ -123,7 +124,7 @@ func TestClientHelperContracts(t *testing.T) {
 }
 
 func TestRetrievedChunkPayloadIncludesFusionRanksAndSourceDetails(t *testing.T) {
-	items := retrievedChunkPayload([]domain.RetrievedDocumentChunk{{
+	items := event.ChatRetrieval.Chunks([]domain.RetrievedDocumentChunk{{
 		Chunk: domain.DocumentChunk{ID: "chunk-1", ChunkSource: domain.ChunkSource{
 			ParentID: "parent-1", SectionPath: []string{"Guide", "Deploy"},
 			StartOffset: 12, EndOffset: 48, DocumentVersion: "v1", ContentHash: "hash-1"}},

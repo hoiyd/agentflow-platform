@@ -79,9 +79,3 @@ func boundedWorkerHandoff(step domain.CollaborationStep) string {
 	}
 	return string(append(runes[:limit], suffix...))
 }
-
-func emitCollaborationEvent(events chan<- domain.RunEvent, event domain.RunEvent) {
-	if events != nil {
-		events <- event
-	}
-}

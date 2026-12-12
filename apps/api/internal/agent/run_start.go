@@ -8,12 +8,16 @@ import (
 	"agentflow-platform/apps/api/internal/domain"
 )
 
-func streamRunEvents(run func(chan<- domain.RunEvent, chan<- error)) (<-chan domain.RunEvent, <-chan error) {
+// Only public Run entry points own channels. Resumed stages write to the
+// current stream and return their error to the same caller.
+func streamRunEvents(run func(chan<- domain.RunEvent) error) (<-chan domain.RunEvent, <-chan error) {
 	events, errs := make(chan domain.RunEvent), make(chan error, 1)
 	go func() {
 		defer close(events)
 		defer close(errs)
-		run(events, errs)
+		if err := run(events); err != nil {
+			errs <- err
+		}
 	}()
 	return events, errs
 }

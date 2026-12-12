@@ -122,8 +122,8 @@ func recoveryEvidence(replay domain.RunReplay, effects []domain.ToolEffectSummar
 		items = appendRecoveryEvidence(items, domain.RecoveryEvidence{
 			Kind: "budget", ID: event.ID, Status: "exhausted",
 			Summary: fmt.Sprintf("%s limit reached (limit=%d, used=%d, requested=%d)",
-				stringPayload(event.Payload, "resource"), intPayload(event.Payload, "limit"),
-				intPayload(event.Payload, "used"), intPayload(event.Payload, "requested")),
+				stringPayload(event.Payload, "resource"), domain.EventInt(event.Payload["limit"]),
+				domain.EventInt(event.Payload["used"]), domain.EventInt(event.Payload["requested"])),
 		})
 	}
 	return items

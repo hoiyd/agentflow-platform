@@ -69,7 +69,7 @@ func (s *PostgresStore) ListModelRequestRecords(runID string) ([]domain.ModelReq
 		WHERE run_id=$1 AND capture_content<>'' AND capture_expires_at IS NOT NULL AND capture_expires_at<=NOW()`, runID); err != nil {
 		return nil, err
 	}
-	rows, err := s.db.Query(`
+	items, err := queryRows(s.db, scanModelRequestRecord, `
 		SELECT id, run_id, conversation_id, COALESCE(stage_id,''), COALESCE(turn_id,''),
 			model_call_id, attempt, operation, provider, model, COALESCE(context_manifest_id,''),
 			runtime_snapshot_hash, payload_hash, payload_bytes, parameters, source_token_breakdown, message_count,
@@ -79,18 +79,6 @@ func (s *PostgresStore) ListModelRequestRecords(runID string) ([]domain.ModelReq
 			capture_reconstructable, capture_expires_at, capture_expired, created_at
 		FROM model_request_records WHERE run_id=$1 ORDER BY created_at, id, attempt`, runID)
 	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	items := []domain.ModelRequestRecord{}
-	for rows.Next() {
-		item, err := scanModelRequestRecord(rows)
-		if err != nil {
-			return nil, err
-		}
-		items = append(items, item)
-	}
-	if err := rows.Err(); err != nil {
 		return nil, err
 	}
 	if len(items) == 0 {

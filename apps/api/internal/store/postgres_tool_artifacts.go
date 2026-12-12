@@ -56,21 +56,7 @@ func (s *PostgresStore) ListToolArtifacts(runID string) ([]domain.ToolArtifact, 
 	} else if !ok {
 		return nil, ErrNotFound("run")
 	}
-	rows, err := s.db.Query(`SELECT `+toolArtifactColumns+` FROM tool_artifacts WHERE run_id = $1 ORDER BY created_at, id`, runID)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	result := make([]domain.ToolArtifact, 0)
-	for rows.Next() {
-		artifact, err := scanToolArtifact(rows)
-		if err != nil {
-			return nil, err
-		}
-		artifact.Expired = ToolArtifactExpired(artifact, time.Now().UTC())
-		result = append(result, artifact)
-	}
-	return result, rows.Err()
+	return queryRows(s.db, scanToolArtifact, `SELECT `+toolArtifactColumns+` FROM tool_artifacts WHERE run_id = $1 ORDER BY created_at, id`, runID)
 }
 
 func (s *PostgresStore) ReadToolArtifact(runID string, artifactID string, offset int, limit int) (domain.ToolArtifactRead, error) {
@@ -131,32 +117,31 @@ func (s *PostgresStore) getToolArtifact(runID string, artifactID string) (domain
 }
 
 func scanToolArtifact(row scanner) (domain.ToolArtifact, error) {
-	var artifact domain.ToolArtifact
-	var expiresAt sql.NullTime
-	err := row.Scan(
-		&artifact.ID, &artifact.SchemaVersion, &artifact.RunID, &artifact.StageID, &artifact.TurnID,
-		&artifact.ToolCallID, &artifact.ToolName, &artifact.DefinitionRevision, &artifact.MediaType,
-		&artifact.ContentHash, &artifact.OriginalByteSize, &artifact.StoredByteSize, &artifact.Redacted,
-		&artifact.RedactionStrategy, &artifact.RedactionCount, &artifact.CreatedAt, &expiresAt,
-	)
-	if expiresAt.Valid {
-		artifact.ExpiresAt = &expiresAt.Time
+	artifact, err := scanArtifactFields(row)
+	if err == nil {
+		artifact.Expired = ToolArtifactExpired(artifact, time.Now().UTC())
 	}
 	return artifact, err
 }
 
 func scanToolArtifactWithContent(row scanner) (domain.ToolArtifact, []byte, error) {
+	var content []byte
+	artifact, err := scanArtifactFields(row, &content)
+	return artifact, content, err
+}
+
+func scanArtifactFields(row scanner, extra ...any) (domain.ToolArtifact, error) {
 	var artifact domain.ToolArtifact
 	var expiresAt sql.NullTime
-	var content []byte
-	err := row.Scan(
+	fields := []any{
 		&artifact.ID, &artifact.SchemaVersion, &artifact.RunID, &artifact.StageID, &artifact.TurnID,
 		&artifact.ToolCallID, &artifact.ToolName, &artifact.DefinitionRevision, &artifact.MediaType,
 		&artifact.ContentHash, &artifact.OriginalByteSize, &artifact.StoredByteSize, &artifact.Redacted,
-		&artifact.RedactionStrategy, &artifact.RedactionCount, &artifact.CreatedAt, &expiresAt, &content,
-	)
+		&artifact.RedactionStrategy, &artifact.RedactionCount, &artifact.CreatedAt, &expiresAt,
+	}
+	err := row.Scan(append(fields, extra...)...)
 	if expiresAt.Valid {
 		artifact.ExpiresAt = &expiresAt.Time
 	}
-	return artifact, content, err
+	return artifact, err
 }

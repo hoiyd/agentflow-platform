@@ -1,7 +1,6 @@
 package runcompletion
 
 import (
-	"encoding/json"
 	"fmt"
 	"strings"
 
@@ -270,9 +269,5 @@ func decodePayloadField(payload map[string]any, key string, target any) bool {
 	if !ok {
 		return false
 	}
-	encoded, err := json.Marshal(value)
-	if err != nil {
-		return false
-	}
-	return json.Unmarshal(encoded, target) == nil
+	return domain.DecodeEventValue(value, target) == nil
 }

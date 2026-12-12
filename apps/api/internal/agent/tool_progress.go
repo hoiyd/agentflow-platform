@@ -67,24 +67,11 @@ func progressDecisionFromPayload(payload map[string]any) (progress.Decision, boo
 	reason, _ := payload["progress_guard_reason"].(string)
 	return progress.Decision{
 		Version: version, Rule: progress.Rule(rule), Action: progress.Action(action),
-		Count: intValue(payload["progress_guard_count"]), Reason: reason,
+		Count: domain.LiveEventInt(payload["progress_guard_count"]), Reason: reason,
 		SignatureHash: signature, OutcomeFingerprint: outcome,
 		Trackable: boolValue(payload["progress_guard_trackable"]),
 		Executed:  boolValue(payload["progress_guard_executed"]),
 	}, true
-}
-
-func intValue(value any) int {
-	switch typed := value.(type) {
-	case int:
-		return typed
-	case int64:
-		return int(typed)
-	case float64:
-		return int(typed)
-	default:
-		return 0
-	}
 }
 
 func boolValue(value any) bool {
