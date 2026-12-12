@@ -26,12 +26,7 @@ func (c Commands) Reverify(ctx context.Context, scope Scope, id string) (runcomp
 	if err := verification.ValidateExecution(run.CompletionContract); err != nil {
 		return runcompletion.VerificationResult{}, commandError(Conflict, err)
 	}
-	reservation, err := c.reserve(nil)
-	if err != nil {
-		return runcompletion.VerificationResult{}, err
-	}
-	defer reservation.Cancel()
-	release, err := acquire(ctx, reservation, run.ConversationID)
+	release, err := c.acquireRunConversation(ctx, run.ConversationID)
 	if err != nil {
 		return runcompletion.VerificationResult{}, err
 	}

@@ -6,14 +6,12 @@ import (
 	"errors"
 	"math"
 	"net/http"
-	"net/url"
 	"os"
 	"path/filepath"
 	"slices"
 	"strings"
 	"time"
 
-	"agentflow-platform/apps/api/internal/credential"
 	"agentflow-platform/apps/api/internal/domain"
 	"agentflow-platform/apps/api/internal/evaluation/evalreport"
 	"agentflow-platform/apps/api/internal/evaluation/runtimehost"
@@ -24,9 +22,7 @@ import (
 // RunFileSkill extends Tool task evaluation with real managed output and a
 // single declared method-binding variable, never a second execution engine.
 func RunFileSkill(ctx context.Context, opts FileSkillOptions) (report FileSkillReport, err error) {
-	u, e := url.Parse(opts.BaseURL)
-	if e != nil || u.Host == "" || u.User != nil || u.RawQuery != "" || u.Fragment != "" || !slices.Contains([]string{"http", "https"}, u.Scheme) || strings.TrimSpace(opts.Model) == "" || strings.ContainsAny(opts.Model, "\r\n") || !credential.FromEnvironment(opts.CredentialEnvironment).Available() ||
-		opts.Trials < 1 || opts.Trials > 20 || opts.MaxRequests < 1 || opts.MaxTokens < 1 || opts.SampleCalls < 1 || opts.SampleTokens < 1 || opts.SampleTokens > opts.MaxTokens || opts.TimeoutMS < 10 || opts.TimeoutMS > 300000 || opts.SuiteTimeoutMS < opts.TimeoutMS || opts.SuiteTimeoutMS > 600000 ||
+	if opts.ModelTarget() == nil || !opts.ValidSuiteBudget(opts.Trials, opts.MaxTokens, opts.SuiteTimeoutMS) ||
 		opts.MaxExtraRequests < 0 || opts.MaxTokenRatio < 1 || math.IsNaN(opts.MaxTokenRatio) || math.IsInf(opts.MaxTokenRatio, 0) || !slices.Contains([]string{"live_model", "deterministic_http_fixture"}, opts.EvidenceMode) {
 		return report, errors.New("invalid file/Skill target, evidence policy, suite/per-Run budgets or rollout thresholds")
 	}

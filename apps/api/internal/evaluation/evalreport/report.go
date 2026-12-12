@@ -37,3 +37,10 @@ type Gate struct {
 	BlockingFailures int      `json:"blocking_failures"`
 	Reasons          []string `json:"reasons"`
 }
+
+func DatasetGate(blocking int, failures []string) Gate {
+	if blocking == 0 {
+		return Gate{Reasons: []string{"dataset contains no gating samples"}}
+	}
+	return Gate{Passed: len(failures) == 0, BlockingSamples: blocking, BlockingFailures: len(failures), Reasons: failures}
+}

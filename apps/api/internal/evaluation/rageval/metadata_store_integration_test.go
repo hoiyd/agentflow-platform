@@ -103,7 +103,7 @@ func metadataGoldenStore(t *testing.T, backend store.Store, workspace, foreign s
 	if usageBefore != usageAfter || !updated.UpdatedAt.After(atlas.UpdatedAt) {
 		t.Fatal("metadata update embedded or lost revision")
 	}
-	_, chunks, found, err := backend.GetDocument(atlas.ID)
+	_, chunks, found, err := backend.GetDocumentInWorkspace(workspace, atlas.ID)
 	if err != nil || !found || len(chunks) == 0 {
 		t.Fatal("updated chunks missing", err)
 	}

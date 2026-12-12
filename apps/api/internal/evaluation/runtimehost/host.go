@@ -21,6 +21,7 @@ import (
 	"agentflow-platform/apps/api/app"
 	"agentflow-platform/apps/api/internal/agent"
 	"agentflow-platform/apps/api/internal/config"
+	"agentflow-platform/apps/api/internal/credential"
 	"agentflow-platform/apps/api/internal/domain"
 	"agentflow-platform/apps/api/internal/failure"
 	"agentflow-platform/apps/api/internal/identity"
@@ -63,6 +64,22 @@ type Options struct {
 	SampleCalls           int    `json:"sample_max_model_calls"`
 	SampleTokens          int    `json:"sample_max_tokens"`
 	TimeoutMS             int64  `json:"sample_timeout_ms"`
+}
+
+func (o Options) ModelTarget() *url.URL {
+	target, err := url.Parse(o.BaseURL)
+	if err != nil || target.Host == "" || target.User != nil || target.RawQuery != "" || target.Fragment != "" ||
+		(target.Scheme != "http" && target.Scheme != "https") || strings.TrimSpace(o.Model) == "" ||
+		strings.ContainsAny(o.Model, "\r\n") || !credential.FromEnvironment(o.CredentialEnvironment).Available() {
+		return nil
+	}
+	return target
+}
+
+func (o Options) ValidSuiteBudget(trials, maxTokens int, suiteTimeoutMS int64) bool {
+	return trials >= 1 && trials <= 20 && o.MaxRequests > 0 && o.SampleCalls > 0 &&
+		o.SampleTokens > 0 && maxTokens >= o.SampleTokens && o.TimeoutMS >= 10 && o.TimeoutMS <= 300000 &&
+		suiteTimeoutMS >= o.TimeoutMS && suiteTimeoutMS <= 600000
 }
 
 type Spec struct {

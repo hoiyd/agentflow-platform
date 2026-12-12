@@ -5,6 +5,8 @@ import { MemoryMutationDialog } from "../memory/MemoryMutationDialog";
 import type { RunEvent } from "../../lib/api";
 import type {
   ContextSelectionInfo,
+  FusionInfo,
+  RetrievedDocumentChunk,
   KnowledgeSecurityInfo,
   RelevanceGateInfo,
   RerankerInfo
@@ -16,137 +18,57 @@ type RetrievedMemoryPayload = {
   content?: string;
   similarity?: number;
   score?: number;
-  metadata?: Record<string, unknown>;
 };
 
-type RetrievedChunkPayload = {
-  source_id?: string;
-  document_id?: string;
-  document_title?: string;
-  document_version?: string;
+// Replay flattens ranking and chunk fields; older events may omit either.
+type RetrievedChunkPayload = Partial<RetrievedDocumentChunk & RetrievedDocumentChunk["chunk"]> & {
   chunk_id?: string;
-  parent_id?: string;
-  section_path?: string[];
-  start_offset?: number;
-  end_offset?: number;
-  content_hash?: string;
-  chunk_index?: number;
-  content?: string;
-  similarity?: number;
-  score?: number;
-  vector_rank?: number;
-  lexical_rank?: number;
-  rrf_score?: number;
-  fusion_rank?: number;
-  rerank_rank?: number;
-  rerank_score?: number;
-  lexical_boost?: number;
-  metadata_boost?: number;
-  context_role?: string;
-  matched_chunk_id?: string;
-  source_chunk_ids?: string[];
-  matched_chunk_ids?: string[];
-  merged_chunk_count?: number;
-  metadata?: Record<string, unknown>;
+  document_title?: string;
 };
 
-type FusionPayload = {
-  algorithm?: string;
-  version?: string;
-  rank_constant?: number;
-  dense_weight?: number;
-  lexical_weight?: number;
-};
+function retrievalLabels(payload: Record<string, unknown>, missing: string) {
+  function label<T>(value: unknown, format: (input: T) => string) {
+    return value && typeof value === "object" && !Array.isArray(value) ? format(value as T) : missing;
+  }
+  return {
+    fusionLabel: label(payload.fusion, fusionLabel),
+    rerankerLabel: label(payload.reranker, rerankerLabel),
+    relevanceGateLabel: label(payload.relevance_gate, relevanceGateLabel),
+    knowledgeSecurityLabel: label(payload.knowledge_security, knowledgeSecurityLabel),
+    contextSelectionLabel: label(payload.context_selection, contextSelectionLabel)
+  };
+}
+
+function retrievalFields(labels: ReturnType<typeof retrievalLabels>) {
+  return {
+    Fusion: labels.fusionLabel,
+    Reranker: labels.rerankerLabel,
+    "Relevance Gate": labels.relevanceGateLabel,
+    "Knowledge security": labels.knowledgeSecurityLabel,
+    "Context selection": labels.contextSelectionLabel
+  };
+}
 
 export function RetrievalMetadata({ payload }: { payload: Record<string, unknown> }) {
-  const fusion = fusionPayload(payload.fusion);
-  const reranker = rerankerPayload(payload.reranker);
-  const relevanceGate = relevanceGatePayload(payload.relevance_gate);
-  const knowledgeSecurity = knowledgeSecurityPayload(payload.knowledge_security);
-  const contextSelection = contextSelectionPayload(payload.context_selection);
-  return (
-    <>
-      {fusion ? (
-        <div className="detail-kv">
-          <span>Fusion</span>
-          <strong>{fusionLabel(fusion)}</strong>
-        </div>
-      ) : null}
-      {reranker ? (
-        <div className="detail-kv">
-          <span>Reranker</span>
-          <strong>{rerankerLabel(reranker)}</strong>
-        </div>
-      ) : null}
-      {relevanceGate ? (
-        <div className="detail-kv">
-          <span>Relevance Gate</span>
-          <strong>{relevanceGateLabel(relevanceGate)}</strong>
-        </div>
-      ) : null}
-      {knowledgeSecurity ? (
-        <div className="detail-kv">
-          <span>Knowledge security</span>
-          <strong>{knowledgeSecurityLabel(knowledgeSecurity)}</strong>
-        </div>
-      ) : null}
-      {contextSelection ? (
-        <div className="detail-kv">
-          <span>Context selection</span>
-          <strong>{contextSelectionLabel(contextSelection)}</strong>
-        </div>
-      ) : null}
-    </>
-  );
+  const fields = retrievalFields(retrievalLabels(payload, ""));
+  return Object.entries(fields).map(([name, value]) => value ? (
+    <div key={name} className="detail-kv"><span>{name}</span><strong>{value}</strong></div>
+  ) : null);
 }
 
 export function RetrievalOverview({ summary }: { summary: ReturnType<typeof buildRetrievalSummary> }) {
-  if (summary.eventCount === 0) {
-    return (
-      <section className="retrieval-overview">
-        <div>
-          <div className="panel-title inline">Retrieved context</div>
-          <p>No retrieval trace events recorded for this run.</p>
-        </div>
-      </section>
-    );
-  }
+  const fields = { Embedding: summary.embeddingLabel, Executor: summary.executorLabel, ...retrievalFields(summary) };
   return (
     <section className="retrieval-overview">
       <div>
         <div className="panel-title inline">Retrieved context</div>
-        <p>
-          {summary.eventCount} retrieval events, {summary.memoryCount} memories, {summary.matchedChunkCount} matched children, {summary.chunkCount} model-context chunks.
-        </p>
+        <p>{summary.eventCount === 0
+          ? "No retrieval trace events recorded for this run."
+          : `${summary.eventCount} retrieval events, ${summary.memoryCount} memories, ${summary.matchedChunkCount} matched children, ${summary.chunkCount} model-context chunks.`}</p>
       </div>
-      <div className="retrieval-model">
-        <span>Embedding</span>
-        <strong>{summary.embeddingLabel}</strong>
-      </div>
-      <div className="retrieval-model">
-        <span>Executor</span>
-        <strong>{summary.executorLabel}</strong>
-      </div>
-      <div className="retrieval-model">
-        <span>Fusion</span>
-        <strong>{summary.fusionLabel}</strong>
-      </div>
-      <div className="retrieval-model">
-        <span>Reranker</span>
-        <strong>{summary.rerankerLabel}</strong>
-      </div>
-      <div className="retrieval-model">
-        <span>Relevance Gate</span>
-        <strong>{summary.relevanceGateLabel}</strong>
-      </div>
-      <div className="retrieval-model">
-        <span>Knowledge security</span>
-        <strong>{summary.knowledgeSecurityLabel}</strong>
-      </div>
-      <div className="retrieval-model">
-        <span>Context selection</span>
-        <strong>{summary.contextSelectionLabel}</strong>
-      </div>
+      {summary.eventCount > 0 && Object.entries(fields).map(([name, value]) => (
+        <div className="retrieval-model" key={name}><span>{name}</span><strong>{value}</strong></div>
+      ))}
     </section>
   );
 }
@@ -223,30 +145,23 @@ export function RetrievedContext({ payload }: { payload: Record<string, unknown>
 }
 
 export function buildRetrievalSummary(events: RunEvent[]) {
-	const explicitEvents = events.filter((event) => event.type === "retrieval.completed");
-  const retrievalEvents =
-    explicitEvents.length > 0
-      ? explicitEvents
-      : events.filter((event) => retrievedMemories(event.payload).length > 0 || retrievedChunks(event.payload).length > 0);
-  const memoryCount = retrievalEvents.reduce((total, event) => total + retrievedMemories(event.payload).length, 0);
-  const chunkCount = retrievalEvents.reduce((total, event) => total + retrievedChunks(event.payload).length, 0);
-  const matchedChunkCount = retrievalEvents.reduce((total, event) => {
-    if ("matched_chunk_count" in event.payload) {
-      return total + numberPayload(event.payload, "matched_chunk_count");
-    }
-    return total + (Array.isArray(event.payload.matched_chunks) ? event.payload.matched_chunks.length : 0);
-  }, 0);
+  const explicit = events.filter((event) => event.type === "retrieval.completed");
+  const retrievalEvents = explicit.length ? explicit : events.filter(({ payload }) =>
+    retrievedMemories(payload).length || retrievedChunks(payload).length);
+  let memoryCount = 0, chunkCount = 0, matchedChunkCount = 0;
+  for (const { payload } of retrievalEvents) {
+    memoryCount += retrievedMemories(payload).length;
+    chunkCount += retrievedChunks(payload).length;
+    matchedChunkCount += "matched_chunk_count" in payload
+      ? numberPayload(payload, "matched_chunk_count")
+      : Array.isArray(payload.matched_chunks) ? payload.matched_chunks.length : 0;
+  }
   const firstPayload = retrievalEvents[0]?.payload ?? {};
   const provider = stringPayload(firstPayload, "embedding_provider");
   const model = stringPayload(firstPayload, "embedding_model");
   const dimensions = numberPayload(firstPayload, "embedding_dimensions");
   const executor = firstNonEmpty(events.map((event) => stringPayload(event.payload, "executor")));
   const framework = firstNonEmpty(events.map((event) => stringPayload(event.payload, "framework")));
-  const fusion = fusionPayload(firstPayload.fusion);
-  const reranker = rerankerPayload(firstPayload.reranker);
-  const relevanceGate = relevanceGatePayload(firstPayload.relevance_gate);
-  const knowledgeSecurity = knowledgeSecurityPayload(firstPayload.knowledge_security);
-  const contextSelection = contextSelectionPayload(firstPayload.context_selection);
   return {
     eventCount: retrievalEvents.length,
     memoryCount,
@@ -254,19 +169,8 @@ export function buildRetrievalSummary(events: RunEvent[]) {
     matchedChunkCount,
     embeddingLabel: provider || model ? [provider, model, dimensions ? `${dimensions}d` : ""].filter(Boolean).join(" / ") : "not recorded",
     executorLabel: executor || framework ? [executor, framework].filter(Boolean).join(" / ") : "not recorded",
-    fusionLabel: fusion ? fusionLabel(fusion) : "not recorded",
-    rerankerLabel: reranker ? rerankerLabel(reranker) : "not recorded",
-    relevanceGateLabel: relevanceGate ? relevanceGateLabel(relevanceGate) : "not recorded",
-    knowledgeSecurityLabel: knowledgeSecurity ? knowledgeSecurityLabel(knowledgeSecurity) : "not recorded",
-    contextSelectionLabel: contextSelection ? contextSelectionLabel(contextSelection) : "not recorded"
+    ...retrievalLabels(firstPayload, "not recorded")
   };
-}
-
-function contextSelectionPayload(value: unknown): ContextSelectionInfo | null {
-  if (!value || typeof value !== "object" || Array.isArray(value)) {
-    return null;
-  }
-  return value as ContextSelectionInfo;
 }
 
 function contextSelectionLabel(selection: ContextSelectionInfo) {
@@ -288,27 +192,13 @@ function contextRoleLabel(role: string) {
   }
 }
 
-function knowledgeSecurityPayload(value: unknown): KnowledgeSecurityInfo | null {
-  if (!value || typeof value !== "object" || Array.isArray(value)) {
-    return null;
-  }
-  return value as KnowledgeSecurityInfo;
-}
-
 function knowledgeSecurityLabel(security: KnowledgeSecurityInfo) {
   const reasons = Array.from(new Set((security.decisions ?? []).flatMap((decision) => decision.reasons ?? [])));
   const reasonLabel = reasons.length > 0 ? ` / ${reasons.join(", ")}` : "";
   return `${security.policy_version} / checked ${security.checked_candidates} / blocked ${security.blocked_candidates}${reasonLabel}`;
 }
 
-function fusionPayload(value: unknown): FusionPayload | null {
-  if (!value || typeof value !== "object" || Array.isArray(value)) {
-    return null;
-  }
-  return value as FusionPayload;
-}
-
-function fusionLabel(fusion: FusionPayload) {
+function fusionLabel(fusion: Partial<FusionInfo>) {
   const algorithm = fusion.algorithm?.toUpperCase() || "RRF";
   const version = fusion.version || "unversioned";
   const rankConstant = typeof fusion.rank_constant === "number" ? `k=${fusion.rank_constant}` : "k=?";
@@ -317,13 +207,6 @@ function fusionLabel(fusion: FusionPayload) {
       ? `semantic ${fusion.dense_weight.toFixed(1)} / keyword ${fusion.lexical_weight.toFixed(1)}`
       : "weights not recorded";
   return `${algorithm} / ${version} / ${rankConstant} / ${weights}`;
-}
-
-function rerankerPayload(value: unknown): RerankerInfo | null {
-  if (!value || typeof value !== "object" || Array.isArray(value)) {
-    return null;
-  }
-  return value as RerankerInfo;
 }
 
 function rerankerLabel(reranker: RerankerInfo) {
@@ -337,13 +220,6 @@ function rerankerLabel(reranker: RerankerInfo) {
     identity.push(provider);
   }
   return identity.join(" / ");
-}
-
-function relevanceGatePayload(value: unknown): RelevanceGateInfo | null {
-  if (!value || typeof value !== "object" || Array.isArray(value)) {
-    return null;
-  }
-  return value as RelevanceGateInfo;
 }
 
 function relevanceGateLabel(gate: RelevanceGateInfo) {

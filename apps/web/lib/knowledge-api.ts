@@ -1,4 +1,4 @@
-import { apiArray, apiJSON, apiObject, apiVoid, expectObject } from "./api-client.ts";
+import { apiArray, apiJSON, apiObject, apiVoid, expectObject, jsonRequest } from "./api-client.ts";
 import type { components } from "./api-contract.gen.ts";
 
 export type DocumentInfo = components["schemas"]["KnowledgeDocument"];
@@ -93,11 +93,7 @@ export async function listDocuments(signal?: AbortSignal): Promise<DocumentInfo[
 export async function createDocument(input: components["schemas"]["DocumentIngestRequest"]): Promise<DocumentInfo> {
   return apiObject<DocumentInfo>(
     "/api/documents",
-    {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify(input)
-    },
+    jsonRequest("POST", input),
     { errorMessage: "Failed to create document" },
     "document"
   );
@@ -110,7 +106,7 @@ export async function updateDocumentMetadata(
 ): Promise<components["schemas"]["KnowledgeDocument"]> {
   return apiObject<components["schemas"]["KnowledgeDocument"]>(
     `/api/documents/${encodeURIComponent(documentId)}/metadata`,
-    { method: "PATCH", headers: { "Content-Type": "application/json" }, body: JSON.stringify(input), signal },
+    jsonRequest("PATCH", input, signal),
     { errorMessage: "Failed to update document metadata" },
     "document"
   );
@@ -163,12 +159,7 @@ export async function deleteDocument(documentId: string): Promise<void> {
 export async function searchRAG(input: components["schemas"]["KnowledgeSearchRequest"], signal?: AbortSignal): Promise<DocumentSearchResponse> {
   const data = await apiJSON(
     "/api/rag/search",
-    {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify(input),
-      signal
-    },
+    jsonRequest("POST", input, signal),
     { errorMessage: "Failed to search knowledge" }
   );
   if (Array.isArray(data)) {
@@ -194,12 +185,7 @@ type RAGEvaluationRunInput = {
 export async function runRAGEvaluation(input: RAGEvaluationRunInput, signal?: AbortSignal): Promise<RAGEvaluationRunResponse> {
   return apiObject<RAGEvaluationRunResponse>(
     "/api/rag/evaluations/run",
-    {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify(input),
-      signal
-    },
+    jsonRequest("POST", input, signal),
     { errorMessage: "Failed to run retrieval evaluation" },
     "retrieval evaluation"
   );

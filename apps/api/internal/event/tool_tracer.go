@@ -1,6 +1,7 @@
 package event
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"sync"
@@ -24,13 +25,7 @@ func (t *ToolExecutionTracer) ToolPolicyEvaluated(ctx context.Context, request t
 	if t == nil || t.recorder == nil || t.recorder.store == nil {
 		return errors.New("Tool policy event recorder is unavailable")
 	}
-	scope := ScopeFromContext(traceContext(ctx))
-	if scope.RunID == "" {
-		scope.RunID = t.runID
-	}
-	if scope.StageID == "" {
-		scope.StageID = t.stepID
-	}
+	scope := t.scope(ctx)
 	if scope.RunID == "" {
 		return errors.New("Tool policy event requires Run scope")
 	}
@@ -75,16 +70,8 @@ func (t *ToolExecutionTracer) ToolProgressEvaluated(ctx context.Context, request
 	default:
 		return
 	}
-	scope := ScopeFromContext(traceContext(ctx))
-	if scope.RunID == "" {
-		scope.RunID = t.runID
-	}
-	if scope.StageID == "" {
-		scope.StageID = t.stepID
-	}
-	if scope.TurnID == "" {
-		scope.TurnID = request.TurnID
-	}
+	scope := t.scope(ctx)
+	scope.TurnID = cmp.Or(scope.TurnID, request.TurnID)
 	event, err := NewRunEvent(eventType, EventMetadata{
 		RunID: scope.RunID, ConversationID: scope.ConversationID,
 		StageID: scope.StageID, TurnID: scope.TurnID,
@@ -112,7 +99,7 @@ func (t *ToolExecutionTracer) ToolStarted(ctx context.Context, request tool.Exec
 		"definition_revision": request.DefinitionRevision,
 	})
 	t.mu.Lock()
-	t.spans[t.spanKey(request.CallID, request.Tool)] = span
+	t.spans[cmp.Or(request.CallID, request.Tool)] = span
 	t.mu.Unlock()
 }
 
@@ -120,7 +107,7 @@ func (t *ToolExecutionTracer) ToolFinished(ctx context.Context, result tool.Exec
 	if t == nil || t.recorder == nil {
 		return
 	}
-	key := t.spanKey(result.CallID, result.Tool)
+	key := cmp.Or(result.CallID, result.Tool)
 	t.mu.Lock()
 	span := t.spans[key]
 	delete(t.spans, key)
@@ -174,30 +161,18 @@ func (t *ToolExecutionTracer) ToolFinished(ctx context.Context, result tool.Exec
 	}
 	t.recorder.ToolEnd(traceContext(ctx), span, payload)
 	if result.Artifact != nil {
-		t.recorder.ToolArtifact(t.artifactContext(ctx), domain.EventToolResultPersisted, ToolArtifactPayload{
+		t.recorder.ToolArtifact(WithScope(traceContext(ctx), t.scope(ctx)), domain.EventToolResultPersisted, ToolArtifactPayload{
 			ArtifactID: result.Artifact.ID, ToolCallID: result.CallID, ToolName: result.Tool,
 			Operation: "persist", ContentHash: result.Artifact.ContentHash, StoredBytes: result.Artifact.ByteSize,
 		})
 	}
 }
 
-func (t *ToolExecutionTracer) artifactContext(ctx context.Context) context.Context {
-	base := traceContext(ctx)
-	scope := ScopeFromContext(base)
-	if scope.RunID == "" {
-		scope.RunID = t.runID
-	}
-	if scope.StageID == "" {
-		scope.StageID = t.stepID
-	}
-	return WithScope(base, scope)
-}
-
-func (t *ToolExecutionTracer) spanKey(callID, tool string) string {
-	if callID != "" {
-		return callID
-	}
-	return tool
+func (t *ToolExecutionTracer) scope(ctx context.Context) Scope {
+	scope := ScopeFromContext(ctx)
+	scope.RunID = cmp.Or(scope.RunID, t.runID)
+	scope.StageID = cmp.Or(scope.StageID, t.stepID)
+	return scope
 }
 
 func traceContext(ctx context.Context) context.Context {

@@ -11,9 +11,23 @@ export function Metric({ label, value, tone = "" }: { label: string; value: stri
   );
 }
 
+function Detail({ label, value }: { label: string; value: string }) {
+  return <div className="detail-kv"><span>{label}</span><strong>{value}</strong></div>;
+}
+
+const attemptDurations = {
+  time_to_first_token_ms: "Attempt first token",
+  rate_limit_wait_ms: "Local rate wait",
+  owner_capacity_wait_ms: "Owner capacity wait",
+  model_permit_wait_ms: "Model permit wait",
+  http_duration_ms: "HTTP + stream",
+  http_time_to_first_token_ms: "HTTP first token"
+};
+
 export function EventDetail({ event }: { event: RunEvent }) {
   const payload = event.payload ?? {};
-  const skillResult = (payload.tool_name === "skill_load" || payload.tool_name === "skill_read") && payload.result && typeof payload.result === "object" && !Array.isArray(payload.result)
+  const isSkill = payload.tool_name === "skill_load" || payload.tool_name === "skill_read";
+  const skillResult = isSkill && payload.result && typeof payload.result === "object" && !Array.isArray(payload.result)
     ? payload.result as Record<string, unknown> : null;
   const parameters = payload.parameters && typeof payload.parameters === "object" && !Array.isArray(payload.parameters)
     ? payload.parameters as Record<string, unknown> : null;
@@ -24,108 +38,46 @@ export function EventDetail({ event }: { event: RunEvent }) {
         ...(typeof parameters.seed === "number" ? [`Seed ${parameters.seed}`] : [])
       ].join(" · ") : null;
   const isEstimated = payload.token_usage_estimated === true || payload.usage_estimated === true;
+  const text = (key: string) => stringPayload(payload, key);
+  const finish = text("finish_reason");
+  const duration = eventDuration(event);
+  const agent = text("agent_name") || text("agent_id");
   return (
     <div className="event-detail">
-      <div className="detail-kv">
-        <span>Type</span>
-        <strong>{event.type}</strong>
-      </div>
-      <div className="detail-kv">
-        <span>Timestamp</span>
-        <strong>{new Date(event.timestamp).toLocaleString()}</strong>
-      </div>
-	  {payload.simulated === true ? (
-		<div className="detail-kv"><span>Model source</span><strong>Offline simulation</strong></div>
-	  ) : null}
-	  {event.type === "model.request_prepared" && sampling ? (
-		<div className="detail-kv"><span>Sampling</span><strong>{sampling}</strong></div>
-	  ) : null}
-	  {event.type === "model.attempt_finished" ? (
-		<>
-		  <div className="detail-kv"><span>Attempt</span><strong>{String(payload.attempt ?? "Unknown")}</strong></div>
-		  <div className="detail-kv"><span>Attempt status</span><strong>{stringPayload(payload, "status") || "Unknown"}</strong></div>
-		  {stringPayload(payload, "finish_reason") ? (
-			<div className="detail-kv"><span>Generation finish</span><strong>{stringPayload(payload, "finish_reason") === "missing" ? "Unconfirmed (not provided)" : stringPayload(payload, "finish_reason")}</strong></div>
-		  ) : null}
-		  {typeof payload.time_to_first_token_ms === "number" ? (
-			<div className="detail-kv"><span>Attempt first token</span><strong>{formatDuration(payload.time_to_first_token_ms)}</strong></div>
-		  ) : null}
-		  {typeof payload.rate_limit_wait_ms === "number" ? (
-			<div className="detail-kv"><span>Local rate wait</span><strong>{formatDuration(payload.rate_limit_wait_ms)}</strong></div>
-		  ) : null}
-		  {typeof payload.owner_capacity_wait_ms === "number" ? (
-			<div className="detail-kv"><span>Owner capacity wait</span><strong>{formatDuration(payload.owner_capacity_wait_ms)}</strong></div>
-		  ) : null}
-		  {typeof payload.model_permit_wait_ms === "number" ? (
-			<div className="detail-kv"><span>Model permit wait</span><strong>{formatDuration(payload.model_permit_wait_ms)}</strong></div>
-		  ) : null}
-		  {typeof payload.http_duration_ms === "number" ? (
-			<div className="detail-kv"><span>HTTP + stream</span><strong>{formatDuration(payload.http_duration_ms)}</strong></div>
-		  ) : null}
-		  {typeof payload.http_time_to_first_token_ms === "number" ? (
-			<div className="detail-kv"><span>HTTP first token</span><strong>{formatDuration(payload.http_time_to_first_token_ms)}</strong></div>
-		  ) : null}
-		  {typeof payload.output_tokens_per_second === "number" && payload.output_tokens_per_second > 0 ? (
-			<div className="detail-kv"><span>Output rate</span><strong>{payload.output_tokens_per_second.toFixed(1)} tok/s</strong></div>
-		  ) : null}
-		  {stringPayload(payload, "error_kind") ? (
-			<div className="detail-kv"><span>Error kind</span><strong>{stringPayload(payload, "error_kind")}</strong></div>
-		  ) : null}
-		</>
-	  ) : null}
-	  {eventDuration(event) ? (
-        <div className="detail-kv">
-          <span>Duration</span>
-		  <strong>{formatDuration(eventDuration(event))}</strong>
-        </div>
-      ) : null}
-      {stringPayload(payload, "executor") ? (
-        <div className="detail-kv">
-          <span>Executor</span>
-          <strong>{stringPayload(payload, "executor")}</strong>
-        </div>
-      ) : null}
-      {stringPayload(payload, "framework") ? (
-        <div className="detail-kv">
-          <span>Framework</span>
-          <strong>{stringPayload(payload, "framework")}</strong>
-        </div>
-      ) : null}
-      {stringPayload(payload, "agent_name") || stringPayload(payload, "agent_id") ? (
-        <div className="detail-kv">
-          <span>Agent</span>
-          <strong>{stringPayload(payload, "agent_name") || stringPayload(payload, "agent_id")}</strong>
-        </div>
-      ) : null}
-      {"memory_enabled" in payload ? (
-        <div className="detail-kv">
-          <span>Memory</span>
-          <strong>{payload.memory_enabled === false ? "Disabled" : "Enabled"}</strong>
-        </div>
-      ) : null}
-      {"retrieval_enabled" in payload ? (
-        <div className="detail-kv">
-          <span>Knowledge</span>
-          <strong>{payload.retrieval_enabled === false ? "Disabled" : "Enabled"}</strong>
-        </div>
-      ) : null}
+      <Detail label="Type" value={event.type} />
+      <Detail label="Timestamp" value={new Date(event.timestamp).toLocaleString()} />
+      {payload.simulated === true && <Detail label="Model source" value="Offline simulation" />}
+      {event.type === "model.request_prepared" && sampling && <Detail label="Sampling" value={sampling} />}
+      {event.type === "model.attempt_finished" && <>
+        <Detail label="Attempt" value={String(payload.attempt ?? "Unknown")} />
+        <Detail label="Attempt status" value={text("status") || "Unknown"} />
+        {finish && <Detail label="Generation finish" value={finish === "missing" ? "Unconfirmed (not provided)" : finish} />}
+        {Object.entries(attemptDurations).map(([key, label]) => {
+          const value = payload[key];
+          return typeof value === "number" ? <Detail key={key} label={label} value={formatDuration(value)} /> : null;
+        })}
+        {typeof payload.output_tokens_per_second === "number" && payload.output_tokens_per_second > 0 &&
+          <Detail label="Output rate" value={`${payload.output_tokens_per_second.toFixed(1)} tok/s`} />}
+        {text("error_kind") && <Detail label="Error kind" value={text("error_kind")} />}
+      </>}
+      {duration ? <Detail label="Duration" value={formatDuration(duration)} /> : null}
+      {text("executor") && <Detail label="Executor" value={text("executor")} />}
+      {text("framework") && <Detail label="Framework" value={text("framework")} />}
+      {agent && <Detail label="Agent" value={agent} />}
+      {"memory_enabled" in payload && <Detail label="Memory" value={payload.memory_enabled === false ? "Disabled" : "Enabled"} />}
+      {"retrieval_enabled" in payload && <Detail label="Knowledge" value={payload.retrieval_enabled === false ? "Disabled" : "Enabled"} />}
       <RetrievalMetadata payload={payload} />
-      {skillResult ? <>
-        <div className="detail-kv"><span>Skill</span><strong>{stringPayload(skillResult, "name")}</strong></div>
-        <div className="detail-kv"><span>Content hash</span><strong>{stringPayload(skillResult, "hash")}</strong></div>
-        {stringPayload(skillResult, "path") ? <div className="detail-kv"><span>Resource</span><strong>{stringPayload(skillResult, "path")}</strong></div> : null}
-        {typeof skillResult.next_offset === "number" ? <div className="detail-kv"><span>Resource range</span><strong>{String(skillResult.offset ?? 0)}–{skillResult.next_offset} / {String(skillResult.total_bytes ?? 0)} bytes</strong></div> : null}
-        {skillResult.already_loaded === true ? <div className="detail-kv"><span>Activation</span><strong>Already loaded</strong></div> : null}
-      </> : null}
-      {payload.tool_name === "skill_load" || payload.tool_name === "skill_read" ? (
-        stringPayload(payload, "error_code") ? <div className="detail-kv"><span>Skill error</span><strong>{stringPayload(payload, "error_code")}</strong></div> : null
-      ) : null}
-      {Array.isArray(payload.configured_tools) ? (
-        <div className="detail-kv">
-          <span>Tools</span>
-          <strong>{payload.configured_tools.length > 0 ? payload.configured_tools.join(", ") : "None"}</strong>
-        </div>
-      ) : null}
+      {skillResult && <>
+        <Detail label="Skill" value={stringPayload(skillResult, "name")} />
+        <Detail label="Content hash" value={stringPayload(skillResult, "hash")} />
+        {stringPayload(skillResult, "path") && <Detail label="Resource" value={stringPayload(skillResult, "path")} />}
+        {typeof skillResult.next_offset === "number" && <Detail label="Resource range"
+          value={`${skillResult.offset ?? 0}–${skillResult.next_offset} / ${skillResult.total_bytes ?? 0} bytes`} />}
+        {skillResult.already_loaded === true && <Detail label="Activation" value="Already loaded" />}
+      </>}
+      {isSkill && text("error_code") && <Detail label="Skill error" value={text("error_code")} />}
+      {Array.isArray(payload.configured_tools) && <Detail label="Tools"
+        value={payload.configured_tools.length ? payload.configured_tools.join(", ") : "None"} />}
       {payload.usage_available !== false && ("prompt_tokens" in payload || "completion_tokens" in payload || "total_tokens" in payload) ? (
         <div className="token-strip">
           <Metric label="Prompt" value={formatTokenValue(payload.prompt_tokens, isEstimated)} />

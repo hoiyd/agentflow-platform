@@ -161,9 +161,7 @@ type DocumentStore interface {
 	UpdateDocumentMetadata(workspaceID, id string, update domain.DocumentMetadataUpdate) (domain.Document, error)
 	CreateDocument(document domain.Document, chunks []domain.DocumentChunk, embeddings []domain.DocumentChunkEmbedding) (domain.Document, error)
 	ListDocumentsByWorkspace(workspaceID string) ([]domain.Document, error)
-	GetDocument(id string) (domain.Document, []domain.DocumentChunk, bool, error)
 	GetDocumentInWorkspace(workspaceID string, id string) (domain.Document, []domain.DocumentChunk, bool, error)
-	DeleteDocument(id string) error
 	DeleteDocumentInWorkspace(workspaceID string, id string) error
 	ListDocumentIndexIdentities(workspaceID string) ([]domain.DocumentIndexIdentity, error)
 	SearchDocumentChunks(search domain.DocumentSearch) ([]domain.RetrievedDocumentChunk, error)

@@ -1,6 +1,7 @@
 package event
 
 import (
+	"cmp"
 	"context"
 	"log"
 
@@ -26,7 +27,7 @@ func (t *ToolExecutionTracer) ToolProgressUpdated(ctx context.Context, request t
 		return
 	}
 	t.mu.Lock()
-	span, active := t.spans[t.spanKey(request.CallID, request.Tool)]
+	span, active := t.spans[cmp.Or(request.CallID, request.Tool)]
 	t.mu.Unlock()
 	if !active || span.Scope.TurnID == "" || (request.RunID != "" && request.RunID != span.Scope.RunID) ||
 		(request.StageID != "" && request.StageID != span.Scope.StageID) || (request.TurnID != "" && request.TurnID != span.Scope.TurnID) {

@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"log"
+	"slices"
 	"sort"
 	"strings"
 
@@ -23,6 +24,7 @@ type routeDecision struct {
 	Reason             string
 	FallbackReasonCode string
 	FailureCode        string
+	InvalidResponse    bool
 	Score              int
 	Confidence         float64
 	Scores             []agentScore
@@ -45,76 +47,100 @@ type agentEligibility struct {
 	MatchedRequirements []string
 }
 
-func (r *Runtime) routeWorkerAgent(ctx context.Context, runID string, restored restoredRuntime, agents []domain.Agent, task string, plan string, requirements domain.AgentRoutingRequirements) (routeDecision, error) {
-	requirements = domain.NormalizeAgentRoutingRequirements(requirements)
-	if conflicts := requirements.ConflictingTools(); len(conflicts) > 0 {
-		return routeDecision{
-			Outcome: AgentSelectionOutcomeRouterFailed, Mode: restored.routerMode,
-			Reason:       fmt.Sprintf("Routing requirements both require and prohibit: %s.", strings.Join(conflicts, ", ")),
-			FailureCode:  failure.Describe(ErrInvalidRoutingRequirements).Code,
-			Requirements: requirements,
-		}, fmt.Errorf("%w: conflicting tools: %s", ErrInvalidRoutingRequirements, strings.Join(conflicts, ", "))
-	}
-	eligible, eligibility := eligibleWorkerAgents(agents, restored.catalog, requirements)
-	if len(eligible) == 0 {
-		return routeDecision{
-			Outcome: AgentSelectionOutcomeNoEligible, Mode: restored.routerMode,
-			Reason:       "Every frozen candidate failed a hard capability check.",
-			FailureCode:  failure.Describe(ErrNoEligibleAgent).Code,
-			Eligibility:  eligibility,
-			Requirements: requirements,
-		}, ErrNoEligibleAgent
-	}
-
-	decision, err := r.routeEligibleWorkerAgent(ctx, runID, restored, eligible, task, plan, requirements)
-	decision.Eligibility = eligibility
-	decision.Requirements = requirements
-	if err != nil {
-		if errors.Is(err, ErrNoSuitableAgent) {
-			decision.Outcome = AgentSelectionOutcomeNoSuitable
-			decision.FailureCode = failure.Describe(err).Code
-			logRouteScores(runID, decision)
-			return decision, err
-		}
-		decision.Outcome = AgentSelectionOutcomeRouterFailed
-		decision.FailureCode = failure.Describe(err).Code
-		logRouteScores(runID, decision)
-		return decision, err
-	}
-	if err := applySelectionGate(&decision, eligibility); err != nil {
-		decision.Outcome = AgentSelectionOutcomeNoSuitable
-		decision.FailureCode = failure.Describe(err).Code
-		logRouteScores(runID, decision)
-		return decision, err
-	}
-	decision.Outcome = AgentSelectionOutcomeSelected
-	logRouteScores(runID, decision)
-	return decision, nil
+type workerRoute struct {
+	task, plan, mode string
+	requirements     domain.AgentRoutingRequirements
+	conflicts        []string
+	eligible         []domain.Agent
+	eligibility      []agentEligibility
 }
 
-func (r *Runtime) routeEligibleWorkerAgent(ctx context.Context, runID string, restored restoredRuntime, agents []domain.Agent, task string, plan string, requirements domain.AgentRoutingRequirements) (routeDecision, error) {
-	if restored.routerMode == RouterModeQuery {
-		log.Printf("router_start run_id=%s router_mode=query_match candidate_count=%d", runID, len(agents))
-		return rankWorkerAgentsDeclarative(agents, task, plan, requirements), nil
+func prepareWorkerRoute(agents []domain.Agent, catalog *tool.Catalog, task, plan, mode string, requirements domain.AgentRoutingRequirements) workerRoute {
+	route := workerRoute{task: task, plan: plan, mode: mode, requirements: domain.NormalizeAgentRoutingRequirements(requirements)}
+	route.conflicts = route.requirements.ConflictingTools()
+	if len(route.conflicts) == 0 {
+		route.eligible, route.eligibility = eligibleWorkerAgents(agents, catalog, route.requirements)
 	}
-	log.Printf("router_start run_id=%s router_mode=auto candidate_count=%d llm_available=%t", runID, len(agents), restored.modelConfigured)
-	if !restored.modelConfigured {
-		decision := rankWorkerAgentsDeclarative(agents, task, plan, requirements)
-		decision.FallbackReasonCode = "router_model_unconfigured"
+	return route
+}
+
+func (r *Runtime) routeWorkerAgent(ctx context.Context, runID string, restored restoredRuntime, agents []domain.Agent, task, plan string, requirements domain.AgentRoutingRequirements) (routeDecision, error) {
+	route := prepareWorkerRoute(agents, restored.catalog, task, plan, restored.routerMode, requirements)
+	var response string
+	var err error
+	switch {
+	case len(route.eligible) == 0:
+		return route.selectWorker(false, "", nil)
+	case route.mode == RouterModeQuery:
+		log.Printf("router_start run_id=%s router_mode=query_match candidate_count=%d", runID, len(route.eligible))
+	default:
+		log.Printf("router_start run_id=%s router_mode=auto candidate_count=%d llm_available=%t", runID, len(route.eligible), restored.modelConfigured)
+		if restored.modelConfigured {
+			response, err = r.requestWorkerSelection(ctx, runID, route.eligible, task, plan, route.requirements)
+		}
+	}
+	decision, err := route.selectWorker(restored.modelConfigured, response, err)
+	if decision.Mode == "llm" {
+		log.Printf("router_llm_response run_id=%s raw_len=%d selected_agent_id=%s", runID, len(response), decision.Gate.ProposedAgentID)
+	}
+	if decision.FallbackReasonCode != "" {
 		log.Printf("router_auto_fallback run_id=%s reason_code=%s fallback_mode=query_match", runID, decision.FallbackReasonCode)
-		return decision, nil
 	}
-	decision, err := r.routeWorkerAgentWithLLM(ctx, runID, agents, task, plan, requirements)
+	logRouteScores(runID, decision)
+	return decision, err
+}
+
+func (r workerRoute) selectWorker(configured bool, response string, err error) (routeDecision, error) {
+	decision, err := r.rank(configured, response, err)
+	decision.Eligibility, decision.Requirements = r.eligibility, r.requirements
 	if err == nil {
-		return decision, nil
+		err = applySelectionGate(&decision, r.eligibility)
 	}
-	if !shouldFallbackAgentSelection(err) {
-		return routeDecision{Mode: RouterModeAuto, Reason: "Router model failed without a safe fallback."}, err
+	switch {
+	case err == nil:
+		decision.Outcome = AgentSelectionOutcomeSelected
+	case len(r.eligible) == 0 && errors.Is(err, ErrNoEligibleAgent):
+		decision.Outcome = AgentSelectionOutcomeNoEligible
+	case errors.Is(err, ErrNoSuitableAgent):
+		decision.Outcome = AgentSelectionOutcomeNoSuitable
+	default:
+		decision.Outcome = AgentSelectionOutcomeRouterFailed
 	}
-	fallback := rankWorkerAgentsDeclarative(agents, task, plan, requirements)
-	fallback.FallbackReasonCode = failure.Describe(err).Code
-	log.Printf("router_auto_fallback run_id=%s reason_code=%s fallback_mode=query_match", runID, fallback.FallbackReasonCode)
-	return fallback, nil
+	if err != nil {
+		decision.FailureCode = failure.Describe(err).Code
+	}
+	return decision, err
+}
+
+func (r workerRoute) rank(configured bool, response string, err error) (routeDecision, error) {
+	fallback := ""
+	switch {
+	case len(r.conflicts) != 0:
+		names := strings.Join(r.conflicts, ", ")
+		return routeDecision{Mode: r.mode, Reason: "Routing requirements both require and prohibit: " + names + "."},
+			fmt.Errorf("%w: conflicting tools: %s", ErrInvalidRoutingRequirements, names)
+	case len(r.eligible) == 0:
+		return routeDecision{Mode: r.mode, Reason: "Every frozen candidate failed a hard capability check."}, ErrNoEligibleAgent
+	case r.mode == RouterModeQuery:
+	case !configured:
+		fallback = "router_model_unconfigured"
+	default:
+		if err == nil {
+			decision, parseErr := parseLLMRouteDecision(response, r.eligible)
+			if parseErr == nil {
+				return decision, nil
+			}
+			err = fmt.Errorf("%w: %v", ErrAgentRouteResponseInvalid, parseErr)
+		}
+		if !shouldFallbackAgentSelection(err) {
+			return routeDecision{Mode: RouterModeAuto, Reason: "Router model failed without a safe fallback."}, err
+		}
+		fallback = failure.Describe(err).Code
+	}
+	decision := rankWorkerAgentsDeclarative(r.eligible, r.task, r.plan, r.requirements)
+	decision.FallbackReasonCode = fallback
+	decision.InvalidResponse = errors.Is(err, ErrAgentRouteResponseInvalid)
+	return decision, nil
 }
 
 func shouldFallbackAgentSelection(err error) bool {
@@ -165,17 +191,14 @@ func eligibleWorkerAgents(agents []domain.Agent, catalog *tool.Catalog, requirem
 }
 
 func applyRoutingRequirements(result *agentEligibility, requirements domain.AgentRoutingRequirements, catalog *tool.Catalog) {
-	total := len(requirements.RequiredTools) + len(requirements.ProhibitedTools)
-	if requirements.RequireMemory {
-		total++
+	priorExclusions := len(result.ExclusionReasons)
+	check := func(ok bool, match, reason string) {
+		if ok {
+			result.MatchedRequirements = append(result.MatchedRequirements, match)
+		} else {
+			result.ExclusionReasons = append(result.ExclusionReasons, reason)
+		}
 	}
-	if requirements.RequireRetrieval {
-		total++
-	}
-	if total == 0 {
-		return
-	}
-	matched := 0
 	for _, name := range requirements.RequiredTools {
 		if catalog == nil {
 			result.ExclusionReasons = append(result.ExclusionReasons, "required_tool_catalog_unavailable")
@@ -185,68 +208,34 @@ func applyRoutingRequirements(result *agentEligibility, requirements domain.Agen
 			result.ExclusionReasons = append(result.ExclusionReasons, "required_tool_unavailable:"+name)
 			continue
 		}
-		if !agentHasTool(result.Agent, name) {
-			result.ExclusionReasons = append(result.ExclusionReasons, "required_tool_missing:"+name)
-			continue
-		}
-		matched++
-		result.MatchedRequirements = append(result.MatchedRequirements, "required_tool:"+name)
+		check(slices.Contains(result.Agent.Tools, name), "required_tool:"+name, "required_tool_missing:"+name)
 	}
 	for _, name := range requirements.ProhibitedTools {
-		if catalog != nil && agentHasTool(result.Agent, name) {
-			if _, ready := catalog.ResolveReady(name); ready {
-				result.ExclusionReasons = append(result.ExclusionReasons, "prohibited_tool:"+name)
-				continue
-			}
+		present := catalog != nil && slices.Contains(result.Agent.Tools, name)
+		if present {
+			_, present = catalog.ResolveReady(name)
 		}
-		matched++
-		result.MatchedRequirements = append(result.MatchedRequirements, "prohibited_tool_absent:"+name)
+		check(!present, "prohibited_tool_absent:"+name, "prohibited_tool:"+name)
 	}
 	if requirements.RequireMemory {
-		if result.Agent.MemoryEnabled {
-			matched++
-			result.MatchedRequirements = append(result.MatchedRequirements, "memory_enabled")
-		} else {
-			result.ExclusionReasons = append(result.ExclusionReasons, "memory_required")
-		}
+		check(result.Agent.MemoryEnabled, "memory_enabled", "memory_required")
 	}
 	if requirements.RequireRetrieval {
-		if result.Agent.RetrievalEnabled {
-			matched++
-			result.MatchedRequirements = append(result.MatchedRequirements, "retrieval_enabled")
-		} else {
-			result.ExclusionReasons = append(result.ExclusionReasons, "retrieval_required")
-		}
+		check(result.Agent.RetrievalEnabled, "retrieval_enabled", "retrieval_required")
 	}
-	result.RequirementCoverage = float64(matched) / float64(total)
+	matched := len(result.MatchedRequirements)
+	if total := matched + len(result.ExclusionReasons) - priorExclusions; total > 0 {
+		result.RequirementCoverage = float64(matched) / float64(total)
+	}
 }
 
-func agentHasTool(agent domain.Agent, name string) bool {
-	for _, toolName := range agent.Tools {
-		if toolName == name {
-			return true
-		}
-	}
-	return false
-}
-
-func (r *Runtime) routeWorkerAgentWithLLM(ctx context.Context, runID string, agents []domain.Agent, task string, plan string, requirements domain.AgentRoutingRequirements) (routeDecision, error) {
+func (r *Runtime) requestWorkerSelection(ctx context.Context, runID string, agents []domain.Agent, task, plan string, requirements domain.AgentRoutingRequirements) (string, error) {
 	input := routerUserPrompt(task, plan, requirements, agents)
 	run, _, _ := r.store.GetRun(runID)
 	result, err := r.turnEngine.Execute(ctx, turnpkg.Request{RunID: runID, ConversationID: run.ConversationID,
 		Role: "router", SystemPrompt: routerSystemPrompt(), Input: input, ModelMode: turnpkg.ModelModeText,
 		Metadata: map[string]any{"input_chars": len(input)}, Sink: r.runEventSink()}, nil)
-	if err != nil {
-		return routeDecision{}, err
-	}
-	response := result.Output
-	decision, err := parseLLMRouteDecision(response, agents)
-	if err != nil {
-		return routeDecision{}, fmt.Errorf("%w: %v", ErrAgentRouteResponseInvalid, err)
-	}
-	decision.Mode = "llm"
-	log.Printf("router_llm_response run_id=%s raw_len=%d selected_agent_id=%s", runID, len(response), decision.Agent.ID)
-	return decision, nil
+	return result.Output, err
 }
 
 func logRouteScores(runID string, decision routeDecision) {
@@ -339,13 +328,7 @@ func (r *Runtime) publishAgentSelection(ctx context.Context, run domain.Run, sta
 		SelectedAgentID: decision.Agent.ID, Reason: decision.Reason,
 		FallbackReasonCode: decision.FallbackReasonCode, FailureCode: decision.FailureCode,
 		Requirements: decision.Requirements, AbstentionReasonCodes: append([]string(nil), decision.Gate.ReasonCodes...),
-		Gate: eventpkg.AgentSelectionGatePayload{
-			ProposedAgentID: decision.Gate.ProposedAgentID, ThresholdSource: decision.Gate.ThresholdSource, MinimumScore: decision.Gate.MinimumScore,
-			MinimumScoreMargin: decision.Gate.MinimumScoreMargin, MinimumLLMConfidence: decision.Gate.MinimumLLMConfidence,
-			MinimumCoverage: decision.Gate.MinimumCoverage, TopScore: decision.Gate.TopScore,
-			RunnerUpScore: decision.Gate.RunnerUpScore, ScoreMargin: decision.Gate.ScoreMargin,
-			Confidence: decision.Gate.Confidence, RequirementCoverage: decision.Gate.RequirementCoverage,
-		}, Candidates: candidates,
+		Gate: decision.Gate.AgentSelectionGatePayload, Candidates: candidates,
 	})
 	if err != nil {
 		return err

@@ -77,6 +77,14 @@ func optionalRow[T any](item T, err error) (T, bool, error) {
 	return item, true, nil
 }
 
+func queryRows[T any](db *sql.DB, scan func(scanner) (T, error), query string, args ...any) ([]T, error) {
+	rows, err := db.Query(query, args...)
+	if err != nil {
+		return nil, err
+	}
+	return collectRows(rows, scan)
+}
+
 func collectRows[T any](rows *sql.Rows, scan func(scanner) (T, error)) ([]T, error) {
 	defer rows.Close()
 	items := []T{}

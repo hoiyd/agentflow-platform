@@ -38,13 +38,8 @@ func (h *Handler) listModelRequests(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	scoped := h.scopedStore(r)
-	run, ok, err := scoped.GetRun(id)
-	if err != nil {
-		writeFailure(w, r, http.StatusInternalServerError, err)
-		return
-	}
+	run, ok := requireRun(w, r, scoped, id)
 	if !ok {
-		writeError(w, http.StatusNotFound, "run not found")
 		return
 	}
 	records, err := scoped.ListModelRequestRecords(id)

@@ -1,9 +1,7 @@
 package httpapi
 
 import (
-	"encoding/json"
 	"errors"
-	"io"
 	"net/http"
 	"strings"
 
@@ -22,11 +20,7 @@ func (h *Handler) listToolEffects(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	scoped := h.scopedStore(r)
-	if _, ok, err := scoped.GetRun(runID); err != nil {
-		writeFailure(w, r, http.StatusInternalServerError, err)
-		return
-	} else if !ok {
-		writeError(w, http.StatusNotFound, "run not found")
+	if _, ok := requireRun(w, r, scoped, runID); !ok {
 		return
 	}
 	status := domain.ToolEffectStatus(strings.TrimSpace(r.URL.Query().Get("status")))
@@ -71,25 +65,12 @@ func (h *Handler) reconcileToolEffect(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	var command reconciliation.ToolEffectReconciliationCommand
-	r.Body = http.MaxBytesReader(w, r.Body, maxToolEffectCommandBytes)
-	decoder := json.NewDecoder(r.Body)
-	decoder.DisallowUnknownFields()
-	if err := decoder.Decode(&command); err != nil {
-		writeError(w, http.StatusBadRequest, "invalid reconciliation command")
-		return
-	}
-	if err := decoder.Decode(&struct{}{}); err != io.EOF {
-		writeError(w, http.StatusBadRequest, "invalid reconciliation command")
+	if !decodeCommand(w, r, maxToolEffectCommandBytes, &command, "invalid reconciliation command") {
 		return
 	}
 	scoped := h.scopedStore(r)
-	run, ok, err := scoped.GetRun(runID)
-	if err != nil {
-		writeFailure(w, r, http.StatusInternalServerError, err)
-		return
-	}
+	run, ok := requireRun(w, r, scoped, runID)
 	if !ok {
-		writeError(w, http.StatusNotFound, "run not found")
 		return
 	}
 	catalog, err := h.tools.CatalogForWorkspace(workspaceIDFromRequest(r))

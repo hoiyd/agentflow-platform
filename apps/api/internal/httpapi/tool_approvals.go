@@ -1,9 +1,7 @@
 package httpapi
 
 import (
-	"encoding/json"
 	"errors"
-	"io"
 	"net/http"
 
 	"agentflow-platform/apps/api/app/runcommands"
@@ -26,7 +24,7 @@ func approvalStatus(err error) int {
 }
 
 func (h *Handler) listToolApprovals(w http.ResponseWriter, r *http.Request) {
-	if !h.requireClarificationRun(w, r) {
+	if _, ok := requireRun(w, r, h.scopedStore(r), r.PathValue("id")); !ok {
 		return
 	}
 	items, err := h.toolApprovals.ListToolApprovals(r.Context(), workspaceOwner(r), workspaceIDFromRequest(r), r.PathValue("id"))
@@ -38,14 +36,11 @@ func (h *Handler) listToolApprovals(w http.ResponseWriter, r *http.Request) {
 }
 
 func (h *Handler) decideToolApproval(w http.ResponseWriter, r *http.Request) {
-	if !h.requireClarificationRun(w, r) {
+	if _, ok := requireRun(w, r, h.scopedStore(r), r.PathValue("id")); !ok {
 		return
 	}
 	var input domain.ToolApprovalDecision
-	decoder := json.NewDecoder(http.MaxBytesReader(w, r.Body, 2048))
-	decoder.DisallowUnknownFields()
-	if decoder.Decode(&input) != nil || decoder.Decode(&struct{}{}) != io.EOF {
-		writeError(w, 400, "invalid Tool approval decision")
+	if !decodeCommand(w, r, 2048, &input, "invalid Tool approval decision") {
 		return
 	}
 	item, err := h.toolApprovals.DecideToolApproval(r.Context(), workspaceOwner(r), workspaceIDFromRequest(r), r.PathValue("id"), r.PathValue("approval_id"), input)
@@ -60,7 +55,7 @@ func (h *Handler) decideToolApproval(w http.ResponseWriter, r *http.Request) {
 }
 
 func (h *Handler) resumeToolApproval(w http.ResponseWriter, r *http.Request) {
-	if !h.requireClarificationRun(w, r) {
+	if _, ok := requireRun(w, r, h.scopedStore(r), r.PathValue("id")); !ok {
 		return
 	}
 	h.executeRunCommand(w, r, func(observer runcommands.Observer) error {

@@ -2,7 +2,7 @@ import { BookCheck, Braces, Globe2, Quote, Target, TextCursorInput, X } from "lu
 import { useState } from "react";
 
 import type { CompletionVerificationSettings, VerifierTypeInput } from "../../lib/verification";
-import { enabledVerifierCount } from "../../lib/verification";
+import { enabledVerifierCount, VERIFIERS } from "../../lib/verification";
 import { VerifierConfigEditor } from "./VerifierConfigEditor";
 
 type CompletionVerificationPanelProps = {
@@ -13,14 +13,14 @@ type CompletionVerificationPanelProps = {
   onSave: () => void;
 };
 
-const VERIFIER_TABS: Array<{ type: VerifierTypeInput; label: string }> = [
-  { type: "answer_relevance", label: "Relevance" },
-  { type: "grounded_answer", label: "Grounding" },
-  { type: "text_constraints", label: "Text" },
-  { type: "citation", label: "Citations" },
-  { type: "json_schema", label: "JSON Schema" },
-  { type: "http", label: "HTTP" }
-];
+const VERIFIER_TABS = {
+  answer_relevance: { label: "Relevance", icon: Target },
+  grounded_answer: { label: "Grounding", icon: BookCheck },
+  text_constraints: { label: "Text", icon: TextCursorInput },
+  citation: { label: "Citations", icon: Quote },
+  json_schema: { label: "JSON Schema", icon: Braces },
+  http: { label: "HTTP", icon: Globe2 }
+};
 
 export function CompletionVerificationPanel({
   draft,
@@ -82,20 +82,23 @@ export function CompletionVerificationPanel({
       </div>
 
       <div className="verifier-tabs" role="tablist" aria-label="Verifier type">
-        {VERIFIER_TABS.map((tab) => (
-          <button
-            aria-selected={selectedVerifier === tab.type}
-            className={selectedVerifier === tab.type ? "active" : ""}
-            key={tab.type}
-            onClick={() => setSelectedVerifier(tab.type)}
-            role="tab"
-            type="button"
-          >
-            {verifierIcon(tab.type)}
-            <span>{tab.label}</span>
-            <i className={isVerifierEnabled(draft, tab.type) ? "enabled" : ""} />
-          </button>
-        ))}
+        {VERIFIERS.map(({ type, key }) => {
+          const { label, icon: Icon } = VERIFIER_TABS[type];
+          return (
+            <button
+              aria-selected={selectedVerifier === type}
+              className={selectedVerifier === type ? "active" : ""}
+              key={type}
+              onClick={() => setSelectedVerifier(type)}
+              role="tab"
+              type="button"
+            >
+              <Icon size={14} />
+              <span>{label}</span>
+              <i className={draft[key].enabled ? "enabled" : ""} />
+            </button>
+          );
+        })}
       </div>
 
       <VerifierConfigEditor
@@ -117,24 +120,4 @@ export function CompletionVerificationPanel({
       </div>
     </section>
   );
-}
-
-function isVerifierEnabled(settings: CompletionVerificationSettings, type: VerifierTypeInput): boolean {
-  if (type === "answer_relevance") return settings.answerRelevance.enabled;
-  if (type === "grounded_answer") return settings.groundedAnswer.enabled;
-  if (type === "text_constraints") return settings.textConstraints.enabled;
-  if (type === "citation") return settings.citation.enabled;
-  if (type === "json_schema") return settings.jsonSchema.enabled;
-  if (type === "http") return settings.http.enabled;
-  return false;
-}
-
-function verifierIcon(type: VerifierTypeInput) {
-  if (type === "answer_relevance") return <Target size={14} />;
-  if (type === "grounded_answer") return <BookCheck size={14} />;
-  if (type === "text_constraints") return <TextCursorInput size={14} />;
-  if (type === "citation") return <Quote size={14} />;
-  if (type === "json_schema") return <Braces size={14} />;
-  if (type === "http") return <Globe2 size={14} />;
-  return null;
 }

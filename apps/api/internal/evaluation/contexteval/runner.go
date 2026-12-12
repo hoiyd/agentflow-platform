@@ -58,8 +58,7 @@ func Run(ctx context.Context, opts Options) (Report, error) {
 	for _, item := range data.Cases {
 		report.Samples = append(report.Samples, runSample(ctx, data.Model, config, opts.Strategy, item))
 	}
-	report.Summary = summarize(report.Samples)
-	report.Gate = gate(report.Samples)
+	report.Summary, report.Gate = summarize(report.Samples)
 	report.CompletedAt = time.Now().UTC()
 	return report, nil
 }

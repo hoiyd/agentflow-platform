@@ -72,15 +72,11 @@ func (s *PostgresStore) GetStageCheckpoint(runID string, stageID string) (domain
 }
 
 func (s *PostgresStore) ListStageCheckpoints(runID string) ([]domain.StageCheckpoint, error) {
-	rows, err := s.db.Query(`
+	return queryRows(s.db, scanStageCheckpoint, `
 		SELECT id, provider, run_id, conversation_id, stage_id, status, input_hash,
 			output_hash, runtime_snapshot_hash, tool_definitions_hash, event_cursor,
 			error, created_at, updated_at
 		FROM stage_checkpoints WHERE run_id=$1 ORDER BY event_cursor, stage_id`, runID)
-	if err != nil {
-		return nil, err
-	}
-	return collectRows(rows, scanStageCheckpoint)
 }
 
 func (s *PostgresStore) BeginToolEffect(effect domain.ToolEffectRecord) (domain.ToolEffectRecord, bool, error) {
@@ -154,14 +150,10 @@ func (s *PostgresStore) MarkToolEffectNeedsReconciliation(idempotencyKey string,
 }
 
 func (s *PostgresStore) ListToolEffects(runID string) ([]domain.ToolEffectRecord, error) {
-	rows, err := s.db.Query(`
+	return queryRows(s.db, scanToolEffect, `
 		SELECT idempotency_key, version, run_id, stage_id, turn_id, tool_call_id, tool_name,
 			definition_revision, request_hash, status, result, error, created_at, updated_at
 		FROM tool_effects WHERE run_id=$1 ORDER BY created_at, idempotency_key`, runID)
-	if err != nil {
-		return nil, err
-	}
-	return collectRows(rows, scanToolEffect)
 }
 
 func (s *PostgresStore) CommitToolEffectReconciliation(mutation domain.ToolEffectReconciliation) (domain.ToolEffectRecord, domain.RunEvent, bool, error) {
@@ -233,14 +225,7 @@ func (s *PostgresStore) CommitToolEffectReconciliation(mutation domain.ToolEffec
 	if err != nil {
 		return domain.ToolEffectRecord{}, domain.RunEvent{}, false, err
 	}
-	err = tx.QueryRow(`
-		INSERT INTO run_events (id, run_id, conversation_id, stage_id, turn_id, parent_event_id, type, schema_version, sequence, payload, timestamp)
-		VALUES ($1,$2,NULLIF($3,''),NULLIF($4,''),NULLIF($5,''),NULLIF($6,''),$7,$8,
-			(SELECT COALESCE(MAX(sequence),0)+1 FROM run_events WHERE run_id=$2),$9,$10)
-		RETURNING sequence`, createdEvent.ID, createdEvent.RunID, createdEvent.ConversationID,
-		createdEvent.StageID, createdEvent.TurnID, createdEvent.ParentEventID, string(createdEvent.Type),
-		createdEvent.SchemaVersion, payload, createdEvent.Timestamp).Scan(&createdEvent.Sequence)
-	if err != nil {
+	if err = appendRunEvent(tx, &createdEvent, payload); err != nil {
 		return domain.ToolEffectRecord{}, domain.RunEvent{}, false, err
 	}
 	if err := tx.Commit(); err != nil {

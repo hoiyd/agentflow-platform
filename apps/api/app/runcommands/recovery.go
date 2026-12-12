@@ -67,12 +67,7 @@ func (c Commands) recover(ctx context.Context, scope Scope, id string, resume bo
 			}
 		}
 	}
-	reservation, err := c.reserve(nil)
-	if err != nil {
-		return err
-	}
-	defer reservation.Cancel()
-	release, err := acquire(ctx, reservation, run.ConversationID)
+	release, err := c.acquireRunConversation(ctx, run.ConversationID)
 	if err != nil {
 		return err
 	}

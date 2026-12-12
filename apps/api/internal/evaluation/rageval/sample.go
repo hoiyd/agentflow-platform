@@ -8,15 +8,19 @@ import (
 	"agentflow-platform/apps/api/internal/redaction"
 	"context"
 	"math"
+	"slices"
 	"time"
 )
 
-func runSample(ctx context.Context, base *knowledge.KnowledgeBase, evaluationCase domain.RAGEvaluationCase, topK int, minSimilarity float64, pipeline *PipelineIdentity) Sample {
-	classification := "gating"
-	if contains(evaluationCase.Tags, "non-blocking") {
-		classification = "diagnostic"
+func sampleClassification(tags []string) string {
+	if slices.Contains(tags, "non-blocking") {
+		return "diagnostic"
 	}
-	sample := Sample{CaseID: evaluationCase.ID, Split: evaluationSplit(evaluationCase.Tags), Classification: classification, Status: "completed",
+	return "gating"
+}
+
+func runSample(ctx context.Context, base *knowledge.KnowledgeBase, evaluationCase domain.RAGEvaluationCase, topK int, minSimilarity float64, pipeline *PipelineIdentity) Sample {
+	sample := Sample{CaseID: evaluationCase.ID, Split: evaluationSplit(evaluationCase.Tags), Classification: sampleClassification(evaluationCase.Tags), Status: "completed",
 		Answerable: evaluationCase.Answerable != nil && *evaluationCase.Answerable, Sources: []RankedSource{}}
 	search, err := rag.EvaluationSearch(domain.RAGEvaluationRunRequest{TopK: topK, MinSimilarity: minSimilarity}, evaluationCase)
 	if err != nil {

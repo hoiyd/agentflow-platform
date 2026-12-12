@@ -54,13 +54,9 @@ func (s *PostgresStore) ListTaskStateRevisions(conversationID string) ([]domain.
 	} else if !ok {
 		return nil, ErrNotFound("conversation")
 	}
-	rows, err := s.db.Query(`
+	return queryRows(s.db, scanTaskStateRevision, `
 		SELECT id, workspace_id, conversation_id, version, previous_version, patch, state, source, created_at
 		FROM task_state_revisions WHERE conversation_id = $1 ORDER BY version ASC`, conversationID)
-	if err != nil {
-		return nil, err
-	}
-	return collectRows(rows, scanTaskStateRevision)
 }
 
 func (s *PostgresStore) ApplyTaskStatePatch(conversationID string, patch domain.TaskStatePatch, source domain.TaskStateSource) (domain.TaskStateRevision, error) {

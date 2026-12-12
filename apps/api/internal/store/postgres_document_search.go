@@ -58,11 +58,7 @@ func (s *PostgresStore) SearchDocumentChunks(search domain.DocumentSearch) ([]do
 		` + where + `
 		ORDER BY score DESC
 		LIMIT $2`
-	rows, err := s.db.Query(query, args...)
-	if err != nil {
-		return nil, err
-	}
-	return collectRows(rows, scanRetrievedDocumentChunk)
+	return queryRows(s.db, scanRetrievedDocumentChunk, query, args...)
 }
 
 func (s *PostgresStore) SearchDocumentChunksLexical(search domain.DocumentSearch) ([]domain.RetrievedDocumentChunk, error) {

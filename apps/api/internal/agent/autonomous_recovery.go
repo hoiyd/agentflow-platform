@@ -21,74 +21,47 @@ func firstAutonomousTask(steps []domain.CollaborationStep) string {
 }
 
 func rebuildAutonomousState(previousSteps []domain.CollaborationStep, completedHumanInput domain.CollaborationStep) autonomousState {
-	maxIteration := completedHumanInput.Iteration
-	outputChars := len(completedHumanInput.Output)
-	lastAct := ""
-	lastReview := ""
-	parts := []string{"Human input received:\n" + strings.TrimSpace(completedHumanInput.Output)}
-	for _, step := range previousSteps {
-		outputChars += len(step.Output)
-		if step.Iteration > maxIteration {
-			maxIteration = step.Iteration
-		}
-		if step.Role == "act" && strings.TrimSpace(step.Output) != "" {
-			lastAct = step.Output
-		}
-		if step.Role == "review" && strings.TrimSpace(step.Output) != "" {
-			lastReview = step.Output
-		}
-		if step.Iteration == completedHumanInput.Iteration && strings.TrimSpace(step.Output) != "" {
-			parts = append(parts, fmt.Sprintf("%s output:\n%s", step.Role, step.Output))
-		}
-	}
-	return autonomousState{
-		StartedAt:   time.Now().UTC(),
-		OutputChars: outputChars,
-		State:       strings.Join(parts, "\n\n"),
-		LastAct:     lastAct,
-		LastReview:  lastReview,
-		NextIter:    maxIteration + 1,
-	}
+	return rebuildAutonomousHistory(previousSteps, completedHumanInput, true)
 }
 
 func rebuildRecoverableAutonomousState(previousSteps []domain.CollaborationStep, recoveryStep domain.CollaborationStep) autonomousState {
+	return rebuildAutonomousHistory(previousSteps, recoveryStep, false)
+}
+
+func rebuildAutonomousHistory(previousSteps []domain.CollaborationStep, boundary domain.CollaborationStep, humanInput bool) autonomousState {
 	maxIteration := 0
-	outputChars := len(recoveryStep.Output)
-	lastAct := ""
-	lastReview := ""
+	state := autonomousState{OutputChars: len(boundary.Output)}
 	parts := []string{"Recoverable run resumed from saved steps."}
-	if note := strings.TrimSpace(recoveryStep.Output); note != "" {
-		parts = append(parts, "Recovery note:\n"+note)
+	prefix := "Previous "
+	if text := strings.TrimSpace(boundary.Output); humanInput {
+		parts[0] = "Human input received:\n" + text
+		maxIteration, prefix = boundary.Iteration, ""
+	} else if text != "" {
+		parts = append(parts, "Recovery note:\n"+text)
 	}
 	for _, step := range previousSteps {
-		if step.Status != domain.CollaborationStepCompleted {
+		// Crash recovery rebuilds from committed work; human input continues
+		// an active iteration and retains everything it already spent.
+		if !humanInput && (step.Status != domain.CollaborationStepCompleted || step.Role == "recovery") {
 			continue
 		}
-		if step.Role == "recovery" {
+		state.OutputChars += len(step.Output)
+		maxIteration = max(maxIteration, step.Iteration)
+		if strings.TrimSpace(step.Output) == "" {
 			continue
 		}
-		outputChars += len(step.Output)
-		if step.Iteration > maxIteration {
-			maxIteration = step.Iteration
+		switch step.Role {
+		case "act":
+			state.LastAct = step.Output
+		case "review":
+			state.LastReview = step.Output
 		}
-		if step.Role == "act" && strings.TrimSpace(step.Output) != "" {
-			lastAct = step.Output
-		}
-		if step.Role == "review" && strings.TrimSpace(step.Output) != "" {
-			lastReview = step.Output
-		}
-		if strings.TrimSpace(step.Output) != "" {
-			parts = append(parts, fmt.Sprintf("Previous %s output:\n%s", step.Role, step.Output))
+		if !humanInput || step.Iteration == boundary.Iteration {
+			parts = append(parts, fmt.Sprintf("%s%s output:\n%s", prefix, step.Role, step.Output))
 		}
 	}
-	return autonomousState{
-		StartedAt:   time.Now().UTC(),
-		OutputChars: outputChars,
-		State:       strings.Join(parts, "\n\n"),
-		LastAct:     lastAct,
-		LastReview:  lastReview,
-		NextIter:    maxIteration + 1,
-	}
+	state.StartedAt, state.State, state.NextIter = time.Now().UTC(), strings.Join(parts, "\n\n"), maxIteration+1
+	return state
 }
 
 func nextAutonomousIteration(steps []domain.CollaborationStep) int {

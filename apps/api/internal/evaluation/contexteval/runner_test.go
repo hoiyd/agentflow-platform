@@ -148,11 +148,11 @@ func TestContextEvaluationFailureBranches(t *testing.T) {
 		t.Fatal("unencodable model input accepted")
 	}
 
-	failedGate := gate([]Sample{{CaseID: "failed", Classification: ClassificationGating, Status: "failed", ErrorCode: "boom"}})
+	_, failedGate := summarize([]Sample{{CaseID: "failed", Classification: ClassificationGating, Status: "failed", ErrorCode: "boom"}})
 	if failedGate.Passed || failedGate.Reasons[0] != "failed: boom" {
 		t.Fatalf("error fallback missing: %#v", failedGate)
 	}
-	if emptyGate := gate([]Sample{{Classification: ClassificationDiagnostic}}); emptyGate.Passed {
+	if _, emptyGate := summarize([]Sample{{Classification: ClassificationDiagnostic}}); emptyGate.Passed {
 		t.Fatal("empty gate passed")
 	}
 }

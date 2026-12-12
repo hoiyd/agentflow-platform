@@ -7,11 +7,8 @@ import (
 	"errors"
 	"net"
 	"net/http"
-	"net/url"
-	"strings"
 	"time"
 
-	"agentflow-platform/apps/api/internal/credential"
 	"agentflow-platform/apps/api/internal/domain"
 	"agentflow-platform/apps/api/internal/evaluation/evalreport"
 	"agentflow-platform/apps/api/internal/evaluation/runtimehost"
@@ -38,10 +35,8 @@ type KnowledgeOptions struct {
 }
 
 func RunKnowledge(ctx context.Context, opts KnowledgeOptions) (report KnowledgeReport, err error) {
-	target, err := url.Parse(opts.BaseURL)
-	if err != nil || target.Host == "" || target.User != nil || target.RawQuery != "" || target.Fragment != "" ||
-		(target.Scheme != "http" && target.Scheme != "https") || strings.TrimSpace(opts.Model) == "" || strings.ContainsAny(opts.Model, "\r\n") ||
-		!credential.FromEnvironment(opts.CredentialEnvironment).Available() {
+	target := opts.ModelTarget()
+	if target == nil {
 		return report, errors.New("invalid Knowledge evaluation model target or credential")
 	}
 	switch opts.EvidenceMode {
@@ -53,9 +48,7 @@ func RunKnowledge(ctx context.Context, opts KnowledgeOptions) (report KnowledgeR
 	default:
 		return report, errors.New("invalid Knowledge evaluation evidence mode")
 	}
-	if opts.Trials < 1 || opts.Trials > 20 || opts.MaxRequests < 1 || opts.SampleCalls < 1 ||
-		opts.SampleTokens < 1 || opts.MaxTokens < opts.SampleTokens || opts.TimeoutMS < 10 || opts.TimeoutMS > 300000 ||
-		opts.SuiteTimeoutMS < opts.TimeoutMS || opts.SuiteTimeoutMS > 600000 {
+	if !opts.ValidSuiteBudget(opts.Trials, opts.MaxTokens, opts.SuiteTimeoutMS) {
 		return report, errors.New("invalid Knowledge evaluation suite or per-Run budget")
 	}
 	var data knowledgeDataset

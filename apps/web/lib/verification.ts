@@ -1,76 +1,11 @@
 import type { components } from "./api-contract.gen";
 
-export type VerificationFailureAction = "fail" | "waiting_for_user";
-export type VerifierTypeInput = "http" | "json_schema" | "text_constraints" | "citation" | "answer_relevance" | "grounded_answer";
-
-export type AnswerRelevanceSettings = {
-  enabled: boolean;
-  minimumScore: number;
-  minimumAnswerCharacters: number;
-};
-
-export type GroundedAnswerSettings = {
-  enabled: boolean;
-  minimumClaimSupport: number;
-  noAnswerPhrases: string;
-};
-
-export type TextConstraintsSettings = {
-  enabled: boolean;
-  minimumCharacters: number;
-  maximumCharacters: number;
-  minimumWords: number;
-  maximumWords: number;
-  requiredPhrases: string;
-  forbiddenPhrases: string;
-  requiredHeadings: string;
-  caseSensitive: boolean;
-};
-
-export type CitationSettings = {
-  enabled: boolean;
-  minimumCitations: number;
-  minimumUniqueSources: number;
-  requireHTTPS: boolean;
-  allowedHosts: string;
-  blockedHosts: string;
-};
-
-export type JSONSchemaSettings = {
-  enabled: boolean;
-  schema: string;
-  outputMode?: "verify_only" | "strict" | "local";
-};
-
-export type HTTPVerifierSettings = {
-  enabled: boolean;
-  method: "GET" | "HEAD";
-  url: string;
-  expectedStatus: number;
-};
-
-export type CompletionVerificationSettings = {
-  enabled: boolean;
-  answerRelevance: AnswerRelevanceSettings;
-  groundedAnswer: GroundedAnswerSettings;
-  textConstraints: TextConstraintsSettings;
-  citation: CitationSettings;
-  jsonSchema: JSONSchemaSettings;
-  http: HTTPVerifierSettings;
-  maxAttempts: number;
-  onExhausted: VerificationFailureAction;
-};
-
-export type VerifierSpecInput = {
-  id: string;
-  type: VerifierTypeInput;
-  required: true;
-  config: Record<string, unknown>;
-};
-
 export type CompletionContractInput = components["schemas"]["CompletionContractInput"];
+export type VerificationFailureAction = CompletionContractInput["policy"]["on_exhausted"];
+export type VerifierTypeInput = components["schemas"]["VerifierType"];
+export type VerifierSpecInput = Pick<components["schemas"]["VerifierSpecInput"], "id" | "type" | "config"> & { required: true };
 
-export const DEFAULT_COMPLETION_VERIFICATION: CompletionVerificationSettings = {
+const defaults = {
   enabled: false,
   answerRelevance: {
     enabled: false,
@@ -110,13 +45,69 @@ export const DEFAULT_COMPLETION_VERIFICATION: CompletionVerificationSettings = {
   },
   http: {
     enabled: false,
-    method: "GET",
+    method: "GET" as "GET" | "HEAD",
     url: "http://localhost:8080/health",
     expectedStatus: 200
   },
   maxAttempts: 2,
-  onExhausted: "waiting_for_user"
+  onExhausted: "waiting_for_user" as VerificationFailureAction
 };
+
+export type CompletionVerificationSettings = typeof defaults & {
+  jsonSchema: { outputMode?: "verify_only" | components["schemas"]["StructuredOutputConfig"]["mode"] };
+};
+export const DEFAULT_COMPLETION_VERIFICATION: CompletionVerificationSettings = defaults;
+export type AnswerRelevanceSettings = typeof defaults.answerRelevance;
+export type GroundedAnswerSettings = typeof defaults.groundedAnswer;
+export type TextConstraintsSettings = typeof defaults.textConstraints;
+export type CitationSettings = typeof defaults.citation;
+export type JSONSchemaSettings = CompletionVerificationSettings["jsonSchema"];
+export type HTTPVerifierSettings = typeof defaults.http;
+
+// Declaration order is also the order in the submitted contract.
+export const VERIFIERS = [
+  {
+    type: "answer_relevance", id: "answer-relevance", key: "answerRelevance",
+    config: ({ answerRelevance: s }) => ({
+      minimum_score: s.minimumScore, minimum_answer_characters: s.minimumAnswerCharacters
+    })
+  },
+  {
+    type: "grounded_answer", id: "grounded-answer", key: "groundedAnswer",
+    config: ({ groundedAnswer: s }) => ({
+      minimum_claim_support: s.minimumClaimSupport, no_answer_phrases: lines(s.noAnswerPhrases)
+    })
+  },
+  {
+    type: "text_constraints", id: "response-text", key: "textConstraints",
+    config: ({ textConstraints: s }) => compactConfig({
+      min_characters: s.minimumCharacters, max_characters: s.maximumCharacters,
+      min_words: s.minimumWords, max_words: s.maximumWords,
+      required_phrases: lines(s.requiredPhrases), forbidden_phrases: lines(s.forbiddenPhrases),
+      required_headings: lines(s.requiredHeadings), case_sensitive: s.caseSensitive
+    })
+  },
+  {
+    type: "citation", id: "source-policy", key: "citation",
+    config: ({ citation: s }) => compactConfig({
+      min_citations: s.minimumCitations, min_unique_hosts: s.minimumUniqueSources, require_https: s.requireHTTPS,
+      allowed_hosts: lines(s.allowedHosts), blocked_hosts: lines(s.blockedHosts)
+    })
+  },
+  {
+    type: "json_schema", id: "response-schema", key: "jsonSchema",
+    config: ({ jsonSchema }) => ({ schema: parseJSONObject(jsonSchema.schema) })
+  },
+  {
+    type: "http", id: "http-check", key: "http",
+    config: ({ http }) => ({ method: http.method, url: http.url.trim(), expected_status: http.expectedStatus })
+  }
+] as const satisfies readonly {
+  type: VerifierTypeInput;
+  id: string;
+  key: keyof CompletionVerificationSettings;
+  config: (settings: CompletionVerificationSettings) => VerifierSpecInput["config"];
+}[];
 
 export function buildCompletionContract(
   settings: CompletionVerificationSettings
@@ -132,78 +123,8 @@ export function buildCompletionContract(
   }
 
   const verifiers: VerifierSpecInput[] = [];
-  if (normalized.answerRelevance.enabled) {
-    verifiers.push({
-      id: "answer-relevance",
-      type: "answer_relevance",
-      required: true,
-      config: {
-        minimum_score: normalized.answerRelevance.minimumScore,
-        minimum_answer_characters: normalized.answerRelevance.minimumAnswerCharacters
-      }
-    });
-  }
-  if (normalized.groundedAnswer.enabled) {
-    verifiers.push({
-      id: "grounded-answer",
-      type: "grounded_answer",
-      required: true,
-      config: {
-        minimum_claim_support: normalized.groundedAnswer.minimumClaimSupport,
-        no_answer_phrases: lines(normalized.groundedAnswer.noAnswerPhrases)
-      }
-    });
-  }
-  if (normalized.textConstraints.enabled) {
-    verifiers.push({
-      id: "response-text",
-      type: "text_constraints",
-      required: true,
-      config: compactConfig({
-        min_characters: normalized.textConstraints.minimumCharacters,
-        max_characters: normalized.textConstraints.maximumCharacters,
-        min_words: normalized.textConstraints.minimumWords,
-        max_words: normalized.textConstraints.maximumWords,
-        required_phrases: lines(normalized.textConstraints.requiredPhrases),
-        forbidden_phrases: lines(normalized.textConstraints.forbiddenPhrases),
-        required_headings: lines(normalized.textConstraints.requiredHeadings),
-        case_sensitive: normalized.textConstraints.caseSensitive
-      })
-    });
-  }
-  if (normalized.citation.enabled) {
-    verifiers.push({
-      id: "source-policy",
-      type: "citation",
-      required: true,
-      config: compactConfig({
-        min_citations: normalized.citation.minimumCitations,
-        min_unique_hosts: normalized.citation.minimumUniqueSources,
-        require_https: normalized.citation.requireHTTPS,
-        allowed_hosts: lines(normalized.citation.allowedHosts),
-        blocked_hosts: lines(normalized.citation.blockedHosts)
-      })
-    });
-  }
-  if (normalized.jsonSchema.enabled) {
-    verifiers.push({
-      id: "response-schema",
-      type: "json_schema",
-      required: true,
-      config: { schema: parseJSONObject(normalized.jsonSchema.schema) }
-    });
-  }
-  if (normalized.http.enabled) {
-    verifiers.push({
-      id: "http-check",
-      type: "http",
-      required: true,
-      config: {
-        method: normalized.http.method,
-        url: normalized.http.url.trim(),
-        expected_status: normalized.http.expectedStatus
-      }
-    });
+  for (const { type, id, key, config } of VERIFIERS) {
+    if (normalized[key].enabled) verifiers.push({ id, type, required: true, config: config(normalized) });
   }
 
   return {
@@ -325,14 +246,7 @@ export function validateCompletionVerification(settings: CompletionVerificationS
 }
 
 export function enabledVerifierCount(settings: CompletionVerificationSettings): number {
-  return [
-    settings.answerRelevance.enabled,
-    settings.groundedAnswer.enabled,
-    settings.textConstraints.enabled,
-    settings.citation.enabled,
-    settings.jsonSchema.enabled,
-    settings.http.enabled
-  ].filter(Boolean).length;
+  return VERIFIERS.filter(({ key }) => settings[key].enabled).length;
 }
 
 function clampNumber(value: number, minimum: number, maximum: number): number {
@@ -377,11 +291,6 @@ function normalizedHostInputs(value: string, errors: string[]): string[] {
   });
 }
 
-
-
 function clampInteger(value: number, minimum: number, maximum: number): number {
-  if (!Number.isFinite(value)) {
-    return minimum;
-  }
-  return Math.min(maximum, Math.max(minimum, Math.round(value)));
+  return Number.isFinite(value) ? Math.min(maximum, Math.max(minimum, Math.round(value))) : minimum;
 }

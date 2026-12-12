@@ -9,6 +9,7 @@ import (
 
 	"agentflow-platform/apps/api/internal/evaluation/evalreport"
 	"agentflow-platform/apps/api/internal/evaluation/modeeval"
+	"agentflow-platform/apps/api/internal/evaluation/runtimehost"
 )
 
 func runModes(ctx context.Context, args []string, out, stderr io.Writer) int {
@@ -37,7 +38,12 @@ func runModes(ctx context.Context, args []string, out, stderr io.Writer) int {
 		fmt.Fprintln(stderr, "eval modes requires --live and explicit target, database and shared/per-Run budgets")
 		return 2
 	}
-	report, err := modeeval.Run(ctx, modeeval.Options{DatasetPath: *dataset, DatabaseURL: *database, BaseURL: *base, Model: *model, CredentialEnvironment: *credential, EvidenceMode: *evidence, Trials: *trials, MaxRequests: *requests, MaxTokens: *tokens, SampleCalls: *calls, SampleTokens: *sampleTokens, TimeoutMS: timeout.Milliseconds(), SuiteTimeoutMS: suiteTimeout.Milliseconds(), ApprovalPolicy: *approval, Revision: evalreport.GitRevision(ctx)})
+	report, err := modeeval.Run(ctx, modeeval.Options{
+		Options: runtimehost.Options{DatabaseURL: *database, BaseURL: *base, Model: *model, CredentialEnvironment: *credential,
+			MaxRequests: *requests, SampleCalls: *calls, SampleTokens: *sampleTokens, TimeoutMS: timeout.Milliseconds()},
+		DatasetPath: *dataset, EvidenceMode: *evidence, Trials: *trials, MaxTokens: *tokens,
+		SuiteTimeoutMS: suiteTimeout.Milliseconds(), ApprovalPolicy: *approval, Revision: evalreport.GitRevision(ctx),
+	})
 	if err != nil {
 		if report.SchemaVersion != "" {
 			_ = writeJSON(out, stderr, report)
@@ -45,12 +51,7 @@ func runModes(ctx context.Context, args []string, out, stderr io.Writer) int {
 		fmt.Fprintln(stderr, err)
 		return 2
 	}
-	if !writeJSON(out, stderr, report) {
-		return 2
-	}
-	fmt.Fprintf(stderr, "modes: samples=%d physical_requests=%d total_tokens=%d evidence_gate=%t\n", len(report.Samples), report.PhysicalRequests, report.TotalTokens, report.Gate.Passed)
-	if *enforce && !report.Gate.Passed {
-		return 1
-	}
-	return 0
+	return finishReport(out, stderr, report, *enforce && !report.Gate.Passed,
+		"modes: samples=%d physical_requests=%d total_tokens=%d evidence_gate=%t\n",
+		len(report.Samples), report.PhysicalRequests, report.TotalTokens, report.Gate.Passed)
 }

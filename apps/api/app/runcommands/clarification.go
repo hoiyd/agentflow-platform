@@ -38,12 +38,7 @@ func (c Commands) ResumeClarification(ctx context.Context, scope Scope, runID, i
 	if _, ok := c.Runtime.(clarificationRuntime); !ok {
 		return commandError(Conflict, clarification.ErrConflict)
 	}
-	reservation, err := c.reserve(nil)
-	if err != nil {
-		return err
-	}
-	defer reservation.Cancel()
-	release, err := acquire(ctx, reservation, run.ConversationID)
+	release, err := c.acquireRunConversation(ctx, run.ConversationID)
 	if err != nil {
 		return err
 	}

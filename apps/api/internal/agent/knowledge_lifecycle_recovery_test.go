@@ -33,7 +33,7 @@ func recoveryRejectsWithdrawnKnowledge(t *testing.T, locatorOnly bool) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	_, chunks, _, err = s.GetDocument(doc.ID)
+	_, chunks, _, err = s.GetDocumentInWorkspace(run.WorkspaceID, doc.ID)
 	if err != nil {
 		t.Fatal(err)
 	}

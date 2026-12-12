@@ -1,155 +1,87 @@
-import type { AgentInfo, ChatMode, ToolInfo, SkillInfo } from "../../lib/api";
-import type { CompletionVerificationSettings } from "../../lib/verification";
+import type { ChatMode, ToolInfo } from "../../lib/api";
+import type { useAgentManagement } from "./useAgentManagement";
+import type { useCompletionVerification } from "./useCompletionVerification";
 import { CompletionVerificationPanel } from "../verification/CompletionVerificationPanel";
-import { AgentConfigPanel, isDefaultAgent, type AgentConfigDraft } from "./AgentConfigPanel";
+import { AgentConfigPanel, isDefaultAgent } from "./AgentConfigPanel";
 import { useWorkspaceReadOnly } from "../identity/WorkspaceContext";
 import { SelectionMenu } from "../ui/SelectionMenu";
 
-export type AgentOperationNotice = {
-  title: string;
-  message: string;
-  tone: "success" | "error";
-};
-
 type ChatDialogsProps = {
-  activeAgent?: AgentInfo;
-  agentArchiveCandidate: AgentInfo | null;
-  agentConfigDraft: AgentConfigDraft | null;
-  agentConfigStatus: string;
-  agentOperationNotice: AgentOperationNotice | null;
-  archivingAgentId: string;
+  manager: ReturnType<typeof useAgentManagement>;
+  verification: ReturnType<typeof useCompletionVerification>;
   chatMode: ChatMode;
-  completionVerificationDraft: CompletionVerificationSettings | null;
-  completionVerificationError: string;
-  isAgentConfigOpen: boolean;
-  isCreatingAgent: boolean;
-  isNewAgentFormOpen: boolean;
-  isSavingAgentConfig: boolean;
   isStreaming: boolean;
-  newAgentDraft: AgentConfigDraft | null;
-  agentTemplates: AgentInfo[];
-  newAgentTemplateId: string;
-  onNewAgentTemplateChange: (templateId: string) => void;
-  onArchiveAgent: () => void;
-  onCancelAgentConfig: () => void;
-  onCancelArchive: () => void;
-  onCancelNewAgent: () => void;
-  onCompletionVerificationCancel: () => void;
-  onCompletionVerificationChange: (update: Partial<CompletionVerificationSettings>) => void;
-  onConfirmArchive: () => void;
-  onCreateAgent: () => void;
-  onDismissNotice: () => void;
-  onNewAgentChange: (update: Partial<AgentConfigDraft>) => void;
-  onNewAgentToolToggle: (toolName: string) => void;
-  onSaveAgentConfig: () => void;
-  onSaveCompletionVerification: () => void;
-  onUpdateAgentChange: (update: Partial<AgentConfigDraft>) => void;
-  onUpdateAgentToolToggle: (toolName: string) => void;
   tools: ToolInfo[];
-  skills?: SkillInfo[];
-  skillsError?: string;
 };
 
-export function ChatDialogs(props: ChatDialogsProps) {
+export function ChatDialogs({ manager, verification, chatMode, isStreaming, tools }: ChatDialogsProps) {
   const readOnly = useWorkspaceReadOnly();
   const {
-    activeAgent,
-    agentArchiveCandidate,
-    agentConfigDraft,
-    agentConfigStatus,
-    agentOperationNotice,
-    archivingAgentId,
-    chatMode,
-    completionVerificationDraft,
-    completionVerificationError,
-    isAgentConfigOpen,
-    isCreatingAgent,
-    isNewAgentFormOpen,
-    isSavingAgentConfig,
-    isStreaming,
-    newAgentDraft,
-    onArchiveAgent,
-    onCancelAgentConfig,
-    onCancelArchive,
-    onCancelNewAgent,
-    onCompletionVerificationCancel,
-    onCompletionVerificationChange,
-    onConfirmArchive,
-    onCreateAgent,
-    onDismissNotice,
-    onNewAgentChange,
-    onNewAgentToolToggle,
-    onSaveAgentConfig,
-    onSaveCompletionVerification,
-    onUpdateAgentChange,
-    onUpdateAgentToolToggle,
-    tools,
-    skills,
-    skillsError
-  } = props;
+    activeAgent, agentArchiveCandidate, agentConfigDraft, agentOperationNotice, archivingAgentId,
+    isAgentConfigOpen, isCreatingAgent, isNewAgentFormOpen, isSavingAgentConfig, newAgentDraft
+  } = manager;
+  const canConfigure = !readOnly && chatMode === "single";
+  const resources = {
+    availableTools: tools, availableSkills: manager.skills, skillsError: manager.skillsError,
+    status: manager.agentConfigStatus
+  };
 
   return (
     <>
-      {completionVerificationDraft ? (
+      {verification.draft ? (
         <div className="modal-backdrop agent-config-modal-backdrop" role="presentation">
           <section aria-label="Verification" aria-modal="true" className="agent-config-dialog verification-config-dialog" role="dialog">
             <CompletionVerificationPanel
-              draft={completionVerificationDraft}
-              error={completionVerificationError}
-              onCancel={onCompletionVerificationCancel}
-              onChange={onCompletionVerificationChange}
-              onSave={onSaveCompletionVerification}
+              draft={verification.draft}
+              error={verification.error}
+              onCancel={verification.cancel}
+              onChange={verification.change}
+              onSave={verification.save}
             />
           </section>
         </div>
       ) : null}
-      {!readOnly && chatMode === "single" && isNewAgentFormOpen && newAgentDraft ? (
+      {canConfigure && isNewAgentFormOpen && newAgentDraft ? (
         <div className="modal-backdrop agent-config-modal-backdrop create-agent-modal-backdrop" role="presentation">
           <section aria-label="Create new agent" aria-modal="true" className="agent-config-dialog" role="dialog">
             <AgentConfigPanel
               actionLabel="Create Agent"
-              availableTools={tools}
-              availableSkills={skills}
-              skillsError={skillsError}
+              {...resources}
               draft={newAgentDraft}
               disabled={isStreaming || isCreatingAgent}
               isSaving={isCreatingAgent}
-              onCancel={onCancelNewAgent}
-              onChange={onNewAgentChange}
-              onSave={onCreateAgent}
-              onToggleTool={onNewAgentToolToggle}
-              status={agentConfigStatus}
+              onCancel={manager.handleCancelNewAgent}
+              onChange={manager.updateNewAgentDraft}
+              onSave={() => void manager.handleCreateAgent()}
+              onToggleTool={manager.toggleNewAgentTool}
               title="Create new agent"
               creationSource={<SelectionMenu label="Copy from" optionsLabel="templates" className="agent-template-select"
-                value={props.newAgentTemplateId} onChange={props.onNewAgentTemplateChange}
+                value={manager.newAgentTemplateId} onChange={manager.selectNewAgentTemplate}
                 disabled={isStreaming || isCreatingAgent}
                 options={[
                   { value: "", label: "Blank agent" },
-                  ...props.agentTemplates.map(agent => ({ value: agent.id, label: agent.name, description: agent.description }))
+                  ...manager.agentTemplates.map(agent => ({ value: agent.id, label: agent.name, description: agent.description }))
                 ]} />}
             />
           </section>
         </div>
       ) : null}
-      {!readOnly && chatMode === "single" && isAgentConfigOpen && activeAgent && !activeAgent.is_template && agentConfigDraft ? (
+      {canConfigure && isAgentConfigOpen && activeAgent && !activeAgent.is_template && agentConfigDraft ? (
         <div className="modal-backdrop agent-config-modal-backdrop" role="presentation">
           <section aria-label="Edit agent config" aria-modal="true" className="agent-config-dialog" role="dialog">
             <AgentConfigPanel
               actionLabel="Save Config"
-              availableTools={tools}
-              availableSkills={skills}
-              skillsError={skillsError}
+              {...resources}
               canArchive={!isDefaultAgent(activeAgent)}
               draft={agentConfigDraft}
               disabled={isStreaming || isSavingAgentConfig}
               isArchiving={archivingAgentId === activeAgent.id}
               isSaving={isSavingAgentConfig}
-              onArchive={onArchiveAgent}
-              onCancel={onCancelAgentConfig}
-              onChange={onUpdateAgentChange}
-              onSave={onSaveAgentConfig}
-              onToggleTool={onUpdateAgentToolToggle}
-              status={agentConfigStatus}
+              onArchive={manager.handleArchiveAgent}
+              onCancel={manager.handleCancelAgentConfig}
+              onChange={manager.updateAgentConfigDraft}
+              onSave={() => void manager.handleSaveAgentConfig()}
+              onToggleTool={manager.toggleAgentConfigTool}
               title="Edit agent config"
             />
           </section>
@@ -164,8 +96,8 @@ export function ChatDialogs(props: ChatDialogsProps) {
               <p>This agent will be removed from the active agent list. Existing conversations and replay history will remain available.</p>
             </div>
             <div className="confirm-dialog-actions">
-              <button className="secondary-action" disabled={Boolean(archivingAgentId)} onClick={onCancelArchive} type="button">Cancel</button>
-              <button className="danger-primary" disabled={Boolean(archivingAgentId)} onClick={onConfirmArchive} type="button">
+              <button className="secondary-action" disabled={Boolean(archivingAgentId)} onClick={manager.cancelArchiveAgent} type="button">Cancel</button>
+              <button className="danger-primary" disabled={Boolean(archivingAgentId)} onClick={() => void manager.confirmArchiveAgent()} type="button">
                 {archivingAgentId ? "Archiving..." : "Archive Agent"}
               </button>
             </div>
@@ -181,7 +113,7 @@ export function ChatDialogs(props: ChatDialogsProps) {
               <p>{agentOperationNotice.message}</p>
             </div>
             <div className="confirm-dialog-actions">
-              <button className="send compact-send" onClick={onDismissNotice} type="button">OK</button>
+              <button className="send compact-send" onClick={manager.dismissNotice} type="button">OK</button>
             </div>
           </section>
         </div>

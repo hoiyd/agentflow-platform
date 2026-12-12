@@ -12,11 +12,7 @@ import (
 )
 
 func (s *PostgresStore) ListConversationsByWorkspace(workspaceID string) ([]domain.Conversation, error) {
-	rows, err := s.db.Query(`SELECT id, workspace_id, title, created_at, updated_at FROM conversations WHERE workspace_id = $1 ORDER BY updated_at DESC`, NormalizeWorkspaceID(workspaceID))
-	if err != nil {
-		return nil, err
-	}
-	return collectRows(rows, scanConversation)
+	return queryRows(s.db, scanConversation, `SELECT id, workspace_id, title, created_at, updated_at FROM conversations WHERE workspace_id = $1 ORDER BY updated_at DESC`, NormalizeWorkspaceID(workspaceID))
 }
 
 func (s *PostgresStore) CreateConversation(title string) (domain.Conversation, error) {
@@ -81,28 +77,20 @@ func (s *PostgresStore) DeleteConversationInWorkspace(workspaceID string, id str
 }
 
 func (s *PostgresStore) ListMessages(conversationID string) ([]domain.Message, error) {
-	rows, err := s.db.Query(`
+	return queryRows(s.db, scanMessage, `
 		SELECT id, workspace_id::text, conversation_id, role, content, citations, web_citations, created_at
 		FROM messages
 		WHERE conversation_id = $1
 		ORDER BY created_at ASC`, conversationID)
-	if err != nil {
-		return nil, err
-	}
-	return collectRows(rows, scanMessage)
 }
 
 func (s *PostgresStore) ListMessagesInWorkspace(workspaceID string, conversationID string) ([]domain.Message, error) {
-	rows, err := s.db.Query(`
+	return queryRows(s.db, scanMessage, `
 		SELECT m.id, m.workspace_id, m.conversation_id, m.role, m.content, m.citations, m.web_citations, m.created_at
 		FROM messages m
 		JOIN conversations c ON c.id = m.conversation_id
 		WHERE m.conversation_id = $1 AND m.workspace_id = $2 AND c.workspace_id = $2
 		ORDER BY m.created_at ASC`, conversationID, NormalizeWorkspaceID(workspaceID))
-	if err != nil {
-		return nil, err
-	}
-	return collectRows(rows, scanMessage)
 }
 
 func scanMessage(row scanner) (domain.Message, error) {
@@ -258,14 +246,7 @@ func (s *PostgresStore) CommitContextCompaction(compaction domain.ContextCompact
 	if _, err = tx.Exec(`SELECT pg_advisory_xact_lock(hashtext($1))`, completion.RunID); err != nil {
 		return domain.ContextCompaction{}, domain.RunEvent{}, err
 	}
-	err = tx.QueryRow(`
-		INSERT INTO run_events (id, run_id, conversation_id, stage_id, turn_id, parent_event_id, type, schema_version, sequence, payload, timestamp)
-		VALUES ($1,$2,NULLIF($3,''),NULLIF($4,''),NULLIF($5,''),NULLIF($6,''),$7,$8,
-			(SELECT COALESCE(MAX(sequence),0)+1 FROM run_events WHERE run_id=$2),$9,$10)
-		RETURNING sequence`, completion.ID, completion.RunID, completion.ConversationID, completion.StageID,
-		completion.TurnID, completion.ParentEventID, string(completion.Type), completion.SchemaVersion,
-		payload, completion.Timestamp).Scan(&completion.Sequence)
-	if err != nil {
+	if err = appendRunEvent(tx, &completion, payload); err != nil {
 		return domain.ContextCompaction{}, domain.RunEvent{}, err
 	}
 	if err := tx.Commit(); err != nil {

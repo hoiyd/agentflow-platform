@@ -35,54 +35,11 @@ func (c *Client) StreamToolRound(ctx context.Context, prepared provider.Prepared
 	if !c.HasAPIKey() {
 		return provider.ChatChoice{}, missingCredentialError("chat.tool_selection")
 	}
-	startPayload := mergePayload(map[string]any{
-		"model": c.model, "call_kind": "tool_selection", "messages": messagesForTrace(prepared.Messages),
-		"enabled_tools": toolNames(definitions), "input_chars": messagesTextLength(prepared.Messages),
-	}, contextTracePayload(prepared.Manifest))
-	if len(trace.Memories) > 0 {
-		startPayload["retrieved_memories"] = retrievedMemoryPayload(trace.Memories)
-	}
-	if len(trace.Knowledge) > 0 {
-		startPayload["retrieved_chunks"] = retrievedChunkPayload(trace.Knowledge)
-	}
-	span := trace.Recorder.LLMStart(ctx, trace.RunID, trace.StepID, startPayload)
-	decisionCtx := budget.WithOperation(ctx, prepared.Manifest.ModelCallID)
-	decisionCtx = withOutputTokenLimit(decisionCtx, prepared.Manifest.OutputReserveTokens)
-	decisionCtx = withRequestManifest(decisionCtx, prepared.Manifest)
-	decision, err := c.streamChat(decisionCtx, prepared.Messages, definitions, events)
+	result, err := c.streamPrepared(ctx, prepared, trace, events, "tool_selection", definitions, true)
 	if err != nil {
-		if isToolCallingUnsupported(err) {
-			err = toolCallingUnsupportedError(err)
-		}
-		payload := addModelErrorMetadata(map[string]any{
-			"source": "llm", "stage": "tool_selection", "model": c.model, "error": err.Error(),
-		}, err)
-		if modelErr, ok := AsModelError(err); ok && modelErr.Kind == ErrorIncompleteOutput {
-			partial := decision.output
-			if partial != "" {
-				redacted, _ := redaction.Text(partial)
-				payload["partial_output_preview"] = truncateText(redacted, 600)
-				payload["partial_output_chars"] = len(partial)
-			}
-		}
-		trace.Recorder.Error(ctx, trace.RunID, trace.StepID, payload)
 		return provider.ChatChoice{}, err
 	}
-	choice := decision.choice
-	calls := choice.ToolCalls
-	usage := decision.usage
-	if !usage.Valid() {
-		usage = estimateUsage(messagesToText(prepared.Messages), choice.Content)
-	}
-	endPayload := map[string]any{
-		"model": c.model, "output": choice.Content, "output_chars": len(choice.Content),
-	}
-	if len(calls) > 0 {
-		endPayload["tool_call_count"] = len(calls)
-		endPayload["manifest_id"] = prepared.Manifest.ID
-	}
-	trace.Recorder.LLMEnd(ctx, span, tokenPayload(endPayload, usage))
-	return provider.ChatChoice{Content: choice.Content, ReasoningContent: choice.ReasoningContent, ToolCalls: calls}, nil
+	return result.choice, nil
 }
 
 func toolNames(definitions []map[string]any) []string {
@@ -97,37 +54,56 @@ func (c *Client) StreamAnswer(ctx context.Context, prepared provider.PreparedCha
 	if !c.HasAPIKey() {
 		return false, missingCredentialError("chat.stream")
 	}
-	startPayload := map[string]any{
+	result, err := c.streamPrepared(ctx, prepared, trace, events, kind, nil, false)
+	return result.answerEmitted, err
+}
+
+func (c *Client) streamPrepared(ctx context.Context, prepared provider.PreparedChat, trace provider.ChatTrace, events chan<- provider.StreamEvent, kind provider.ChatStreamKind, definitions []map[string]any, toolRound bool) (streamAttemptResult, error) {
+	start := map[string]any{
 		"model": c.model, "call_kind": string(kind), "messages": messagesForTrace(prepared.Messages),
 		"input_chars": messagesTextLength(prepared.Messages),
 	}
-	if kind == provider.ChatStreamAnswer {
+	if toolRound {
+		start["enabled_tools"] = toolNames(definitions)
+	}
+	if toolRound || kind == provider.ChatStreamAnswer {
 		if len(trace.Memories) > 0 {
-			startPayload["retrieved_memories"] = retrievedMemoryPayload(trace.Memories)
+			start["retrieved_memories"] = retrievedMemoryPayload(trace.Memories)
 		}
 		if len(trace.Knowledge) > 0 {
-			startPayload["retrieved_chunks"] = retrievedChunkPayload(trace.Knowledge)
+			start["retrieved_chunks"] = retrievedChunkPayload(trace.Knowledge)
 		}
 	}
-	span := trace.Recorder.LLMStart(ctx, trace.RunID, trace.StepID, mergePayload(startPayload, contextTracePayload(prepared.Manifest)))
-	streamCtx := budget.WithOperation(ctx, prepared.Manifest.ModelCallID)
-	streamCtx = withOutputTokenLimit(streamCtx, prepared.Manifest.OutputReserveTokens)
-	streamCtx = withRequestManifest(streamCtx, prepared.Manifest)
-	emitted, output, usage, err := c.streamMessages(streamCtx, prepared.Messages, events)
+	manifest := prepared.Manifest
+	span := trace.Recorder.LLMStart(ctx, trace.RunID, trace.StepID, mergePayload(start, contextTracePayload(manifest)))
+	streamCtx := budget.WithOperation(ctx, manifest.ModelCallID)
+	streamCtx = withOutputTokenLimit(streamCtx, manifest.OutputReserveTokens)
+	result, err := c.streamChat(withRequestManifest(streamCtx, manifest), prepared.Messages, definitions, events)
 	if err != nil {
-		stage := string(kind)
-		trace.Recorder.Error(ctx, trace.RunID, trace.StepID, addModelErrorMetadata(map[string]any{
-			"source": "llm", "stage": stage, "model": c.model, "error": err.Error(),
-		}, err))
-		return emitted, err
+		if toolRound && isToolCallingUnsupported(err) {
+			err = toolCallingUnsupportedError(err)
+		}
+		payload := addModelErrorMetadata(map[string]any{
+			"source": "llm", "stage": string(kind), "model": c.model, "error": err.Error(),
+		}, err)
+		if toolRound && result.output != "" {
+			if modelErr, ok := AsModelError(err); ok && modelErr.Kind == ErrorIncompleteOutput {
+				redacted, _ := redaction.Text(result.output)
+				payload["partial_output_preview"] = truncateText(redacted, 600)
+				payload["partial_output_chars"] = len(result.output)
+			}
+		}
+		trace.Recorder.Error(ctx, trace.RunID, trace.StepID, payload)
+		return result, err
 	}
-	if !emitted {
-		return false, invalidResponseError("chat.stream", "model stream returned no content", nil)
+	if !toolRound && !result.answerEmitted {
+		return result, invalidResponseError("chat.stream", "model stream returned no content", nil)
 	}
-	if !usage.Valid() {
-		usage = estimateUsage(messagesToText(prepared.Messages), output)
+	end := map[string]any{"model": c.model, "output": result.output, "output_chars": len(result.output)}
+	if toolRound && len(result.choice.ToolCalls) > 0 {
+		end["tool_call_count"] = len(result.choice.ToolCalls)
+		end["manifest_id"] = manifest.ID
 	}
-	endPayload := map[string]any{"model": c.model, "output": output, "output_chars": len(output)}
-	trace.Recorder.LLMEnd(ctx, span, tokenPayload(endPayload, usage))
-	return emitted, nil
+	trace.Recorder.LLMEnd(ctx, span, tokenPayload(end, result.usage))
+	return result, nil
 }

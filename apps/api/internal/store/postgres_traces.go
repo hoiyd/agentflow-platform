@@ -68,15 +68,11 @@ func (s *PostgresStore) UpdateCollaborationStepOutput(id string, output string) 
 }
 
 func (s *PostgresStore) ListCollaborationSteps(runID string) ([]domain.CollaborationStep, error) {
-	rows, err := s.db.Query(`
+	return queryRows(s.db, scanStep, `
 		SELECT id, run_id, conversation_id, role, agent_id, status, iteration, input, output, error, created_at, updated_at
 		FROM collaboration_steps
 		WHERE run_id = $1
 		ORDER BY created_at ASC`, runID)
-	if err != nil {
-		return nil, err
-	}
-	return collectRows(rows, scanStep)
 }
 
 func (s *PostgresStore) CreateRunEvent(event domain.RunEvent) (domain.RunEvent, error) {
@@ -92,16 +88,20 @@ func (s *PostgresStore) CreateRunEvent(event domain.RunEvent) (domain.RunEvent, 
 	if _, err = tx.Exec(`SELECT pg_advisory_xact_lock(hashtext($1))`, event.RunID); err != nil {
 		return domain.RunEvent{}, err
 	}
-	err = tx.QueryRow(`
+	if err = appendRunEvent(tx, &event, payload); err != nil {
+		return domain.RunEvent{}, err
+	}
+	return event, tx.Commit()
+}
+
+// The caller holds the Run's event sequence lock in this transaction.
+func appendRunEvent(tx *sql.Tx, event *domain.RunEvent, payload []byte) error {
+	return tx.QueryRow(`
 		INSERT INTO run_events (id, run_id, conversation_id, stage_id, turn_id, parent_event_id, type, schema_version, sequence, payload, timestamp)
 		VALUES ($1,$2,NULLIF($3,''),NULLIF($4,''),NULLIF($5,''),NULLIF($6,''),$7,$8,
 			(SELECT COALESCE(MAX(sequence),0)+1 FROM run_events WHERE run_id=$2),$9,$10)
 		RETURNING sequence`, event.ID, event.RunID, event.ConversationID, event.StageID, event.TurnID,
 		event.ParentEventID, string(event.Type), event.SchemaVersion, payload, event.Timestamp).Scan(&event.Sequence)
-	if err != nil {
-		return domain.RunEvent{}, err
-	}
-	return event, tx.Commit()
 }
 
 func preparePostgresRunEvent(event domain.RunEvent, now time.Time) (domain.RunEvent, []byte, error) {

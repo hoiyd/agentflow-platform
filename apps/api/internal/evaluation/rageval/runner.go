@@ -152,9 +152,6 @@ func Run(ctx context.Context, opts Options) (Report, error) {
 		report.Samples = append(report.Samples, sample)
 	}
 	report.QueryDurationMS = time.Since(queryStarted).Milliseconds()
-	report.Summary = summarize(report.Samples)
-	report.SplitSummaries = summarizeSplits(report.Samples)
-	report.Gate = gate(report.Samples)
 	finishReport(&report, embedder)
 	return report, nil
 }
@@ -164,21 +161,16 @@ func finishIndexFailure(report *Report, dataset domain.RAGGoldenDataset, err err
 	message, _ := redaction.Text(err.Error())
 	report.IndexBuild.Status, report.IndexBuild.ErrorCode, report.IndexBuild.Error = "failed", info.Code, message
 	for _, evaluationCase := range dataset.Cases {
-		classification := "gating"
-		if contains(evaluationCase.Tags, "non-blocking") {
-			classification = "diagnostic"
-		}
 		search, _ := rag.EvaluationSearch(domain.RAGEvaluationRunRequest{TopK: report.Config.TopK, MinSimilarity: report.Config.MinSimilarity}, evaluationCase) // Dataset already preflighted.
 		report.Samples = append(report.Samples, Sample{CaseID: evaluationCase.ID, Split: evaluationSplit(evaluationCase.Tags), Evidence: rag.EvaluationEvidence(evaluationCase, search, report.StartedAt),
-			Classification: classification, Status: "not_evaluated", Answerable: evaluationCase.Answerable != nil && *evaluationCase.Answerable,
+			Classification: sampleClassification(evaluationCase.Tags), Status: "not_evaluated", Answerable: evaluationCase.Answerable != nil && *evaluationCase.Answerable,
 			ErrorCode: info.Code, Error: message, Sources: []RankedSource{}})
 	}
-	report.Summary = summarize(report.Samples)
-	report.SplitSummaries = summarizeSplits(report.Samples)
-	report.Gate = gate(report.Samples)
 }
 
 func finishReport(report *Report, embedder *evaluationEmbedder) {
+	report.Summary, report.Gate = summarize(report.Samples)
+	report.SplitSummaries = summarizeSplits(report.Samples)
 	identity, usage := embedder.report()
 	if report.Pipeline.Embedding.Provider == "" {
 		report.Pipeline.Embedding = identity

@@ -44,13 +44,7 @@ func runLiveContext(ctx context.Context, args []string, out, stderr io.Writer) i
 		fmt.Fprintln(stderr, err)
 		return 2
 	}
-	if !writeJSON(out, stderr, report) {
-		return 2
-	}
-	fmt.Fprintf(stderr, "context-live: verified=%d/%d comparable=%d/%d improved=%d regressed=%d calls=%d tokens=%d passed=%t\n",
+	return finishReport(out, stderr, report, *enforce && !report.Gate.Passed,
+		"context-live: verified=%d/%d comparable=%d/%d improved=%d regressed=%d calls=%d tokens=%d passed=%t\n",
 		report.Summary.Verified, report.Summary.Samples, report.Summary.Comparable, report.Summary.Pairs, report.Summary.Improved, report.Summary.Regressed, report.Usage.ModelCalls, report.Usage.TotalTokens, report.Gate.Passed)
-	if *enforce && !report.Gate.Passed {
-		return 1
-	}
-	return 0
 }

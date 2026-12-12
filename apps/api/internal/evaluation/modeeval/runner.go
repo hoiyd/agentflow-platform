@@ -3,27 +3,16 @@ package modeeval
 import (
 	"context"
 	"errors"
-	"net/url"
 	"slices"
-	"strings"
 	"time"
 
-	"agentflow-platform/apps/api/internal/credential"
 	"agentflow-platform/apps/api/internal/evaluation/evalreport"
 )
 
 // Run has explicit live authorization at the CLI. It always uses a fresh
 // database and the canonical app composition, never an operator's existing data.
 func Run(ctx context.Context, opts Options) (report Report, err error) {
-	u, e := url.Parse(opts.BaseURL)
-	if e != nil || u.Host == "" || (u.Scheme != "http" && u.Scheme != "https") ||
-		u.User != nil || u.RawQuery != "" || u.Fragment != "" ||
-		strings.TrimSpace(opts.Model) == "" || strings.ContainsAny(opts.Model, "\r\n") ||
-		!credential.FromEnvironment(opts.CredentialEnvironment).Available() ||
-		opts.Trials < 1 || opts.Trials > 20 || opts.MaxRequests < 1 || opts.MaxTokens < 1 ||
-		opts.SampleCalls < 1 || opts.SampleTokens < 1 || opts.SampleTokens > opts.MaxTokens ||
-		opts.TimeoutMS < 10 || opts.TimeoutMS > 300000 ||
-		opts.SuiteTimeoutMS < opts.TimeoutMS || opts.SuiteTimeoutMS > 600000 ||
+	if opts.ModelTarget() == nil || !opts.ValidSuiteBudget(opts.Trials, opts.MaxTokens, opts.SuiteTimeoutMS) ||
 		!slices.Contains([]string{"approve", "edit", "reject"}, opts.ApprovalPolicy) ||
 		!slices.Contains([]string{"live_model", "deterministic_http_fixture"}, opts.EvidenceMode) {
 		return report, errors.New("require safe target, credential, 1-20 trials, positive shared and per-Run budgets, bounded deadlines and explicit approval/evidence policy")

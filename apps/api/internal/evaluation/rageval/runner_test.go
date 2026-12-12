@@ -68,7 +68,7 @@ func TestKnownBadAndInterruptedSamplesFailTheGate(t *testing.T) {
 }
 
 func TestSummaryDefinesNoAnswerAndFailureSemantics(t *testing.T) {
-	result := summarize([]Sample{
+	result, _ := summarize([]Sample{
 		{Status: "completed", Passed: true, Answerable: false, PredictedNoAnswer: true, Classification: "diagnostic"},
 		{Status: "completed", Answerable: true, PredictedNoAnswer: true, Classification: "gating"},
 		{Status: "failed", Answerable: true, Classification: "gating"},
@@ -80,7 +80,7 @@ func TestSummaryDefinesNoAnswerAndFailureSemantics(t *testing.T) {
 	if result.NoAnswerPrecision == nil || *result.NoAnswerPrecision != 0.5 || result.NoAnswerRecall == nil || *result.NoAnswerRecall != 1 {
 		t.Fatalf("unexpected no-answer metrics: %#v", result)
 	}
-	empty := summarize([]Sample{{Status: "completed", Answerable: true}})
+	empty, _ := summarize([]Sample{{Status: "completed", Answerable: true}})
 	if empty.NoAnswerPrecision != nil || empty.NoAnswerRecall != nil {
 		t.Fatalf("undefined no-answer metric reported as zero: %#v", empty)
 	}
@@ -178,11 +178,11 @@ func TestRunnerRejectsMalformedAssets(t *testing.T) {
 }
 
 func TestGateAndComparisonExplainAllBoundaries(t *testing.T) {
-	diagnostic := gate([]Sample{{CaseID: "diagnostic", Classification: "diagnostic", Status: "completed", Passed: true}})
+	_, diagnostic := summarize([]Sample{{CaseID: "diagnostic", Classification: "diagnostic", Status: "completed", Passed: true}})
 	if diagnostic.Passed || len(diagnostic.Reasons) != 1 {
 		t.Fatalf("empty gate passed: %#v", diagnostic)
 	}
-	failed := gate([]Sample{{CaseID: "failed", Classification: "gating", Status: "failed", ErrorCode: "retrieval_failed"}})
+	_, failed := summarize([]Sample{{CaseID: "failed", Classification: "gating", Status: "failed", ErrorCode: "retrieval_failed"}})
 	if failed.Passed || failed.Reasons[0] != "failed: retrieval_failed" {
 		t.Fatalf("failed sample unexplained: %#v", failed)
 	}

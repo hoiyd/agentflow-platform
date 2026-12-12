@@ -2,6 +2,7 @@ package store
 
 import (
 	"fmt"
+	"reflect"
 	"testing"
 	"time"
 
@@ -61,7 +62,7 @@ func runDocumentStoreContract(t *testing.T, documentStore DocumentStore, workspa
 	if err != nil {
 		t.Fatalf("create document: %v", err)
 	}
-	t.Cleanup(func() { _ = documentStore.DeleteDocument(documentID) })
+	t.Cleanup(func() { _ = documentStore.DeleteDocumentInWorkspace(workspaceID, documentID) })
 	if document.ID != documentID || document.ChunkCount != 1 || document.EmbeddingCount != 1 {
 		t.Fatalf("unexpected created document: %#v", document)
 	}
@@ -101,7 +102,7 @@ func runDocumentStoreContract(t *testing.T, documentStore DocumentStore, workspa
 		t.Fatalf("created document %q missing from list", documentID)
 	}
 
-	loaded, chunks, found, err := documentStore.GetDocument(documentID)
+	loaded, chunks, found, err := documentStore.GetDocumentInWorkspace(workspaceID, documentID)
 	if err != nil || !found {
 		t.Fatalf("get document: found=%v err=%v", found, err)
 	}
@@ -160,6 +161,19 @@ func runDocumentStoreContract(t *testing.T, documentStore DocumentStore, workspa
 	if len(contextResults) != 1 || contextResults[0].Chunk.ID != chunkID || contextResults[0].Document.WorkspaceID != workspaceID {
 		t.Fatalf("unexpected scoped context results: %#v", contextResults)
 	}
+	if _, _, found, err := documentStore.GetDocumentInWorkspace(otherWorkspaceID, documentID); err != nil || found {
+		t.Fatalf("cross-workspace detail: found=%v err=%v", found, err)
+	}
+	if err := documentStore.DeleteDocumentInWorkspace(otherWorkspaceID, documentID); !IsNotFound(err) {
+		t.Fatalf("cross-workspace delete: %v", err)
+	}
+	// Joined retrieval rows omit the aggregate counts returned by detail.
+	loaded.ChunkCount, loaded.EmbeddingCount = 0, 0
+	for _, match := range []domain.RetrievedDocumentChunk{semanticResults[0], lexicalResults[0], contextResults[0]} {
+		if !reflect.DeepEqual(match.Document, loaded) || !reflect.DeepEqual(match.Chunk, chunk) {
+			t.Fatalf("detail and retrieval decoded different persisted fields: %#v", match)
+		}
+	}
 	crossWorkspaceResults, err := documentStore.ListDocumentContextChunks(domain.DocumentContextSearch{
 		DocumentID:     documentID,
 		WorkspaceID:    otherWorkspaceID,
@@ -187,7 +201,7 @@ func runDocumentStoreContract(t *testing.T, documentStore DocumentStore, workspa
 	if err != nil || updated.ID != document.ID || updated.Version != "2026-08" || !updated.CreatedAt.Equal(document.CreatedAt) {
 		t.Fatalf("new source version was not atomically installed: document=%#v err=%v", updated, err)
 	}
-	loaded, chunks, found, err = documentStore.GetDocument(document.ID)
+	loaded, chunks, found, err = documentStore.GetDocumentInWorkspace(workspaceID, document.ID)
 	if err != nil || !found || loaded.Version != "2026-08" || len(chunks) != 1 || chunks[0].ID == chunkID || chunks[0].DocumentVersion != "2026-08" {
 		t.Fatalf("old version reference still resolves to stale index data: document=%#v chunks=%#v found=%v err=%v", loaded, chunks, found, err)
 	}
@@ -202,10 +216,10 @@ func runDocumentStoreContract(t *testing.T, documentStore DocumentStore, workspa
 		t.Fatalf("source replacement created duplicate active documents: %#v err=%v", documents, err)
 	}
 
-	if err := documentStore.DeleteDocument(documentID); err != nil {
+	if err := documentStore.DeleteDocumentInWorkspace(workspaceID, documentID); err != nil {
 		t.Fatalf("delete document: %v", err)
 	}
-	if _, _, found, err := documentStore.GetDocument(documentID); err != nil || found {
+	if _, _, found, err := documentStore.GetDocumentInWorkspace(workspaceID, documentID); err != nil || found {
 		t.Fatalf("deleted document still available: found=%v err=%v", found, err)
 	}
 	identities, err := documentStore.ListDocumentIndexIdentities(workspaceID)

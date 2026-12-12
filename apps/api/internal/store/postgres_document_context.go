@@ -50,9 +50,5 @@ func (s *PostgresStore) ListDocumentContextChunks(search domain.DocumentContextS
 		JOIN documents d ON d.id = c.document_id
 		WHERE ` + strings.Join(conditions, " AND ") + `
 		ORDER BY ABS(c.chunk_index - $` + fmt.Sprint(centerPlaceholder) + `), c.chunk_index, c.id`
-	rows, err := s.db.Query(query, args...)
-	if err != nil {
-		return nil, err
-	}
-	return collectRows(rows, scanRetrievedDocumentChunk)
+	return queryRows(s.db, scanRetrievedDocumentChunk, query, args...)
 }

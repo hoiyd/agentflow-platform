@@ -237,16 +237,12 @@ func (s *PostgresStore) AppendVerificationRecord(record domain.VerificationRecor
 }
 
 func (s *PostgresStore) ListVerificationEvidence(runID string) ([]domain.VerificationEvidence, error) {
-	rows, err := s.db.Query(`
+	return queryRows(s.db, scanVerificationEvidence, `
 		SELECT id, run_id, COALESCE(stage_id,''), contract_id, contract_version,
 			verifier_id, verifier_type, verifier_version, attempt, subject_hash,
 			snapshot_hash, status, started_at, completed_at, duration_ms, exit_code,
 			summary, details, artifact_ids, COALESCE(supersedes_evidence_id,'')
 		FROM verification_evidence WHERE run_id = $1 ORDER BY started_at, id`, runID)
-	if err != nil {
-		return nil, err
-	}
-	return collectRows(rows, scanVerificationEvidence)
 }
 
 func (s *PostgresStore) ListVerificationArtifacts(runID string) ([]domain.VerificationArtifact, error) {
@@ -282,16 +278,12 @@ func (s *PostgresStore) UpdateRunHeartbeat(id string) (domain.Run, error) {
 }
 
 func (s *PostgresStore) ListStaleRunningRuns(cutoff time.Time) ([]domain.Run, error) {
-	rows, err := s.db.Query(`
+	return queryRows(s.db, scanRun, `
 		SELECT id, workspace_id::text, agent_id, conversation_id, status, error, runtime_snapshot, completion_contract, verification_status, started_at, execution_started_at, active_runtime_ms, heartbeat_at, completed_at, created_at, updated_at
 		FROM runs
 		WHERE status IN ('running', 'canceling')
 			AND (heartbeat_at IS NULL OR heartbeat_at < $1)
 		ORDER BY created_at ASC`, cutoff)
-	if err != nil {
-		return nil, err
-	}
-	return collectRows(rows, scanRun)
 }
 
 func (s *PostgresStore) GetRun(id string) (domain.Run, bool, error) {
@@ -310,13 +302,9 @@ func (s *PostgresStore) GetRunInWorkspace(workspaceID string, id string) (domain
 }
 
 func (s *PostgresStore) ListRunsByWorkspace(workspaceID string) ([]domain.Run, error) {
-	rows, err := s.db.Query(`
+	return queryRows(s.db, scanRun, `
 		SELECT id, workspace_id, agent_id, conversation_id, status, error, runtime_snapshot, completion_contract, verification_status, started_at, execution_started_at, active_runtime_ms, heartbeat_at, completed_at, created_at, updated_at
 		FROM runs WHERE workspace_id = $1 ORDER BY created_at DESC`, NormalizeWorkspaceID(workspaceID))
-	if err != nil {
-		return nil, err
-	}
-	return collectRows(rows, scanRun)
 }
 
 func (s *PostgresStore) scanRunQuery(query string, args ...any) (domain.Run, error) {

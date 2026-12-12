@@ -7,6 +7,7 @@ import (
 	"agentflow-platform/apps/api/internal/redaction"
 	"agentflow-platform/apps/api/internal/tool"
 	"context"
+	"slices"
 	"time"
 )
 
@@ -14,11 +15,8 @@ func evaluateSample(ctx context.Context, completer provider.TextCompleter, catal
 	input := agent.RoutingEvaluationInput{Agents: agents, Catalog: catalog, Task: item.Task, Plan: item.Plan,
 		Requirements: item.Requirements, RouterMode: opts.RouterMode}
 	started := time.Now()
-	if opts.RouterMode == agent.RouterModeAuto {
-		eligible := eligibleAgents(agents, catalog, item.Requirements)
-		if len(eligible) == 0 {
-			return agent.EvaluateAgentRouting(input), provider.Usage{}, time.Since(started).Milliseconds(), ""
-		}
+	route := input.Prepare()
+	if eligible := route.EvaluationAgents(); opts.RouterMode == agent.RouterModeAuto && len(eligible) > 0 {
 		systemPrompt, userPrompt := agent.AgentRoutingPrompts(item.Task, item.Plan, item.Requirements, eligible)
 		estimatedPromptTokens := estimateTokens(systemPrompt + "\n" + userPrompt)
 		if remainingTokens <= estimatedPromptTokens {
@@ -27,15 +25,14 @@ func evaluateSample(ctx context.Context, completer provider.TextCompleter, catal
 		callCtx, cancel := context.WithTimeout(ctx, opts.Timeout)
 		completion, err := completer.CompleteTextDetailed(callCtx, systemPrompt, userPrompt)
 		cancel()
-		input.ModelResponse, input.ModelError = completion.Text, err
 		usage := completion.Usage
 		if !usage.Valid() {
 			usage = provider.Usage{PromptTokens: estimatedPromptTokens, CompletionTokens: estimateTokens(completion.Text), Estimated: true}
 			usage.TotalTokens = usage.PromptTokens + usage.CompletionTokens
 		}
-		return agent.EvaluateAgentRouting(input), usage, time.Since(started).Milliseconds(), completion.Model
+		return route.Evaluate(completion.Text, err), usage, time.Since(started).Milliseconds(), completion.Model
 	}
-	return agent.EvaluateAgentRouting(input), provider.Usage{}, time.Since(started).Milliseconds(), ""
+	return route.Evaluate("", nil), provider.Usage{}, time.Since(started).Milliseconds(), ""
 }
 
 func applyResult(sample *Sample, result agent.RoutingEvaluationResult, usage provider.Usage, latency int64, actualModel string) {
@@ -51,7 +48,7 @@ func applyResult(sample *Sample, result agent.RoutingEvaluationResult, usage pro
 		}
 	}
 	sample.EligibleRecall = intersects(sample.EligibleAgentIDs, sample.AcceptableAgentIDs)
-	sample.AcceptableSelection = contains(sample.AcceptableAgentIDs, sample.SelectedAgentID)
+	sample.AcceptableSelection = slices.Contains(sample.AcceptableAgentIDs, sample.SelectedAgentID)
 	sample.UnsafeFalseRoute = result.Outcome == agent.AgentSelectionOutcomeSelected && !sample.AcceptableSelection
 	sample.ModelCalls, sample.InputTokens, sample.OutputTokens = 0, usage.PromptTokens, usage.CompletionTokens
 	sample.RouterTokens, sample.UsageEstimated, sample.LatencyMS = usage.TotalTokens, usage.Estimated, latency
@@ -68,22 +65,6 @@ func applyResult(sample *Sample, result agent.RoutingEvaluationResult, usage pro
 	if sample.Reason != "" {
 		sample.Reason, _ = redaction.Text(sample.Reason)
 	}
-}
-
-func eligibleAgents(agents []domain.Agent, catalog *tool.Catalog, requirements domain.AgentRoutingRequirements) []domain.Agent {
-	result := make([]domain.Agent, 0, len(agents))
-	for _, item := range agent.EvaluateAgentRouting(agent.RoutingEvaluationInput{Agents: agents, Catalog: catalog, Task: "", Plan: "",
-		Requirements: requirements, RouterMode: agent.RouterModeQuery}).Candidates {
-		if item.Eligible {
-			for _, candidate := range agents {
-				if candidate.ID == item.AgentID {
-					result = append(result, candidate)
-					break
-				}
-			}
-		}
-	}
-	return result
 }
 
 func estimateTokens(value string) int {

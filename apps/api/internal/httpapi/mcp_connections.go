@@ -1,9 +1,7 @@
 package httpapi
 
 import (
-	"encoding/json"
 	"errors"
-	"io"
 	"net/http"
 
 	"agentflow-platform/apps/api/internal/apicontract"
@@ -45,15 +43,7 @@ func (h *Handler) saveMCPConnection(w http.ResponseWriter, r *http.Request) {
 	// Credentials are an intentional write-only input here. Do not send the
 	// body to generic request capture, credential diagnostics, or logging.
 	var input apicontract.MCPConnectionRequest
-	r.Body = http.MaxBytesReader(w, r.Body, 64<<10)
-	decoder := json.NewDecoder(r.Body)
-	decoder.DisallowUnknownFields()
-	if err := decoder.Decode(&input); err != nil {
-		writeError(w, 400, "Invalid MCP connection request")
-		return
-	}
-	if decoder.Decode(new(any)) != io.EOF {
-		writeError(w, 400, "Invalid MCP connection request")
+	if !decodeCommand(w, r, 64<<10, &input, "Invalid MCP connection request") {
 		return
 	}
 	revision := int64(0)

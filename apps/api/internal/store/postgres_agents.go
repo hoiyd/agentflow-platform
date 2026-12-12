@@ -12,15 +12,11 @@ import (
 )
 
 func (s *PostgresStore) ListAgents() ([]domain.Agent, error) {
-	rows, err := s.db.Query(`
+	return queryRows(s.db, scanAgent, `
 		SELECT id, COALESCE(workspace_id::text,''), is_template, name, description, system_prompt, routing_hints, tools, skills, memory_enabled, retrieval_enabled, executor, deleted_at, created_at, updated_at, skill_policies
 		FROM agents
 		WHERE deleted_at IS NULL
 		ORDER BY created_at ASC`)
-	if err != nil {
-		return nil, err
-	}
-	return collectRows(rows, scanAgent)
 }
 
 func (s *PostgresStore) CreateAgent(agent domain.Agent) (domain.Agent, error) {

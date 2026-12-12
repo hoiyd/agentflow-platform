@@ -1,12 +1,9 @@
 package agent
 
 import (
-	"errors"
-	"fmt"
 	"strings"
 
 	"agentflow-platform/apps/api/internal/domain"
-	"agentflow-platform/apps/api/internal/failure"
 	"agentflow-platform/apps/api/internal/tool"
 )
 
@@ -25,23 +22,6 @@ type RoutingEvaluationInput struct {
 }
 
 const AgentRoutingPromptRevision = "agent-router-json-v1"
-
-type RoutingEvaluationPolicy struct {
-	ThresholdSource            string  `json:"threshold_source,omitempty"`
-	MinimumScore               int     `json:"minimum_score"`
-	MinimumScoreMargin         int     `json:"minimum_score_margin"`
-	MinimumLLMConfidence       float64 `json:"minimum_llm_confidence"`
-	MinimumRequirementCoverage float64 `json:"minimum_requirement_coverage"`
-}
-
-func AgentSelectionPolicyEvidence() RoutingEvaluationPolicy {
-	policy := selectionPolicy()
-	return RoutingEvaluationPolicy{
-		ThresholdSource: policy.ThresholdSource,
-		MinimumScore:    policy.MinimumScore, MinimumScoreMargin: policy.MinimumScoreMargin,
-		MinimumLLMConfidence: policy.MinimumLLMConfidence, MinimumRequirementCoverage: policy.MinimumRequirementCoverage,
-	}
-}
 
 type RoutingEvaluationCandidate struct {
 	AgentID             string   `json:"agent_id"`
@@ -78,111 +58,52 @@ func AgentRoutingPrompts(task, plan string, requirements domain.AgentRoutingRequ
 // EvaluateAgentRouting runs the same policy primitives as production without
 // creating runtime Runs, stages, or events.
 func EvaluateAgentRouting(input RoutingEvaluationInput) RoutingEvaluationResult {
-	input.Requirements = domain.NormalizeAgentRoutingRequirements(input.Requirements)
-	result := RoutingEvaluationResult{Mode: NormalizeRouterMode(input.RouterMode), Candidates: []RoutingEvaluationCandidate{}}
-	if conflicts := input.Requirements.ConflictingTools(); len(conflicts) > 0 {
-		return failedEvaluation(result, AgentSelectionOutcomeRouterFailed, ErrInvalidRoutingRequirements,
-			"conflicting tools: "+strings.Join(conflicts, ", "))
-	}
-
-	eligible, eligibility := eligibleWorkerAgents(input.Agents, input.Catalog, input.Requirements)
-	if len(eligible) == 0 {
-		result.Outcome = AgentSelectionOutcomeNoEligible
-		result.Reason = "Every frozen candidate failed a hard capability check."
-		result.FailureCode = failure.Describe(ErrNoEligibleAgent).Code
-		return evaluationResult(result, routeDecision{}, eligibility)
-	}
-
-	var decision routeDecision
-	var err error
-	if result.Mode == RouterModeQuery {
-		decision = rankWorkerAgentsDeclarative(eligible, input.Task, input.Plan, input.Requirements)
-	} else if input.ModelError != nil {
-		err = input.ModelError
-	} else {
-		decision, err = parseLLMRouteDecision(input.ModelResponse, eligible)
-		if err != nil {
-			err = fmt.Errorf("%w: %v", ErrAgentRouteResponseInvalid, err)
-			result.InvalidResponse = true
-		}
-	}
-	if err != nil && result.Mode == RouterModeAuto && shouldFallbackAgentSelection(err) {
-		decision = rankWorkerAgentsDeclarative(eligible, input.Task, input.Plan, input.Requirements)
-		err = nil
-		decision.FallbackReasonCode = failure.Describe(input.ModelError).Code
-		if result.InvalidResponse {
-			decision.FallbackReasonCode = failure.Describe(ErrAgentRouteResponseInvalid).Code
-		}
-	}
-	if err != nil {
-		result.Outcome = AgentSelectionOutcomeRouterFailed
-		if errors.Is(err, ErrNoSuitableAgent) {
-			result.Outcome = AgentSelectionOutcomeNoSuitable
-		}
-		result.Reason = err.Error()
-		result.FailureCode = failure.Describe(err).Code
-		return evaluationResult(result, decision, eligibility)
-	}
-	if err = applySelectionGate(&decision, eligibility); err != nil {
-		result.Outcome = AgentSelectionOutcomeNoSuitable
-		result.FailureCode = failure.Describe(err).Code
-	} else {
-		result.Outcome = AgentSelectionOutcomeSelected
-	}
-	result.InvalidResponse = result.InvalidResponse || errors.Is(input.ModelError, ErrAgentRouteResponseInvalid)
-	return evaluationResult(result, decision, eligibility)
+	return input.Prepare().Evaluate(input.ModelResponse, input.ModelError)
 }
 
-func failedEvaluation(result RoutingEvaluationResult, outcome string, err error, reason string) RoutingEvaluationResult {
-	result.Outcome, result.Reason, result.FailureCode = outcome, reason, failure.Describe(err).Code
-	return result
+func (input RoutingEvaluationInput) Prepare() workerRoute {
+	return prepareWorkerRoute(input.Agents, input.Catalog, input.Task, input.Plan, NormalizeRouterMode(input.RouterMode), input.Requirements)
 }
 
-func evaluationResult(result RoutingEvaluationResult, decision routeDecision, eligibility []agentEligibility) RoutingEvaluationResult {
-	if decision.Mode != "" {
-		result.Mode = decision.Mode
-	}
-	result.SelectedAgentID = decision.Agent.ID
-	result.ProposedAgentID = decision.Gate.ProposedAgentID
-	if result.ProposedAgentID == "" {
-		result.ProposedAgentID = decision.Agent.ID
-	}
-	result.Reason = firstNonEmpty(decision.Reason, result.Reason)
-	result.FallbackReasonCode = decision.FallbackReasonCode
-	result.TopScore = decision.Gate.TopScore
-	result.RunnerUpScore = decision.Gate.RunnerUpScore
-	result.ScoreMargin = decision.Gate.ScoreMargin
-	result.Confidence = decision.Confidence
-	result.RequirementCoverage = decision.Gate.RequirementCoverage
-	result.ThresholdSource = decision.Gate.ThresholdSource
-	if decision.Gate.ThresholdSource == "" {
-		result.TopScore = decision.Score
-		if len(decision.Scores) > 1 {
-			result.RunnerUpScore = decision.Scores[1].Score
-			result.ScoreMargin = decision.Score - result.RunnerUpScore
-		} else {
-			result.ScoreMargin = decision.Score
+// The evaluation prompt describes the original candidates, before tool filtering.
+func (r workerRoute) EvaluationAgents() []domain.Agent {
+	agents := make([]domain.Agent, 0, len(r.eligible))
+	for _, candidate := range r.eligibility {
+		if candidate.Eligible {
+			agents = append(agents, candidate.Agent)
 		}
-		result.RequirementCoverage = selectedRequirementCoverage(result.ProposedAgentID, eligibility)
+	}
+	return agents
+}
+
+func (r workerRoute) Evaluate(response string, modelErr error) RoutingEvaluationResult {
+	decision, err := r.selectWorker(true, response, modelErr)
+	gate := decision.Gate
+	result := RoutingEvaluationResult{
+		Outcome: decision.Outcome, Mode: decision.Mode, Reason: decision.Reason,
+		FailureCode: decision.FailureCode, FallbackReasonCode: decision.FallbackReasonCode,
+		SelectedAgentID: decision.Agent.ID, ProposedAgentID: gate.ProposedAgentID,
+		TopScore: gate.TopScore, RunnerUpScore: gate.RunnerUpScore, ScoreMargin: gate.ScoreMargin,
+		Confidence: decision.Confidence, RequirementCoverage: gate.RequirementCoverage, ThresholdSource: gate.ThresholdSource,
+		InvalidResponse: decision.InvalidResponse, Candidates: []RoutingEvaluationCandidate{},
+	}
+	if err != nil && gate.ThresholdSource == "" {
+		result.RequirementCoverage = selectedRequirementCoverage("", r.eligibility)
+		if len(r.conflicts) > 0 {
+			result.Reason = "conflicting tools: " + strings.Join(r.conflicts, ", ")
+		} else if len(r.eligible) > 0 {
+			result.Reason = err.Error()
+		}
 	}
 	scores := make(map[string]int, len(decision.Scores))
 	for _, score := range decision.Scores {
 		scores[score.Agent.ID] = score.Score
 	}
-	for _, candidate := range eligibility {
+	for _, candidate := range r.eligibility {
 		result.Candidates = append(result.Candidates, RoutingEvaluationCandidate{
 			AgentID: candidate.Agent.ID, Eligible: candidate.Eligible, Score: scores[candidate.Agent.ID],
 			ExclusionReasons: append([]string(nil), candidate.ExclusionReasons...), RequirementCoverage: candidate.RequirementCoverage,
 		})
 	}
 	return result
-}
-
-func firstNonEmpty(values ...string) string {
-	for _, value := range values {
-		if strings.TrimSpace(value) != "" {
-			return value
-		}
-	}
-	return ""
 }

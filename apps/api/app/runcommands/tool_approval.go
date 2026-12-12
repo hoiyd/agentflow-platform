@@ -29,12 +29,7 @@ func (c Commands) ResumeToolApproval(ctx context.Context, scope Scope, runID, id
 	if run.Status != domain.RunWaitingForUser && run.Status != domain.RunFailedRecoverable {
 		return commandError(Conflict, approval.ErrConflict)
 	}
-	reservation, err := c.reserve(nil)
-	if err != nil {
-		return err
-	}
-	defer reservation.Cancel()
-	release, err := acquire(ctx, reservation, run.ConversationID)
+	release, err := c.acquireRunConversation(ctx, run.ConversationID)
 	if err != nil {
 		return err
 	}

@@ -87,16 +87,10 @@ func runTokenization(ctx context.Context, args []string, out, stderr io.Writer) 
 		fmt.Fprintln(stderr, err)
 		return 2
 	}
-	if !writeJSON(out, stderr, report) {
-		return 2
-	}
-	fmt.Fprintf(stderr, "tokenization: samples=%d passed=%t worst_absolute=%d worst_relative=%.1f%% failures=%d\n",
+	return finishReport(out, stderr, report, *enforce && !report.Gate.Passed,
+		"tokenization: samples=%d passed=%t worst_absolute=%d worst_relative=%.1f%% failures=%d\n",
 		len(report.Samples), report.Gate.Passed, report.Summary.WorstAbsoluteTokens,
 		report.Summary.WorstRelativePercent, report.Gate.BlockingFailures)
-	if *enforce && !report.Gate.Passed {
-		return 1
-	}
-	return 0
 }
 
 func runInference(ctx context.Context, args []string, out, stderr io.Writer) int {
@@ -133,15 +127,9 @@ func runInference(ctx context.Context, args []string, out, stderr io.Writer) int
 		fmt.Fprintln(stderr, err)
 		return 2
 	}
-	if !writeJSON(out, stderr, report) {
-		return 2
-	}
-	fmt.Fprintf(stderr, "inference: backend=%s model=%s checks=%d modes=%d passed=%t failures=%d\n",
+	return finishReport(out, stderr, report, *enforce && !report.Gate.Passed,
+		"inference: backend=%s model=%s checks=%d modes=%d passed=%t failures=%d\n",
 		report.Target.BackendVersion, report.Target.Model, len(report.Checks), len(report.Modes), report.Gate.Passed, report.Gate.BlockingFailures)
-	if *enforce && !report.Gate.Passed {
-		return 1
-	}
-	return 0
 }
 
 func runRoute(ctx context.Context, args []string, out, stderr io.Writer) int {
@@ -179,18 +167,12 @@ func runRoute(ctx context.Context, args []string, out, stderr io.Writer) int {
 		fmt.Fprintln(stderr, err)
 		return 2
 	}
-	if !writeJSON(out, stderr, report) {
-		return 2
-	}
 	summary := report.Summary["overall"]
-	fmt.Fprintf(stderr, "route: mode=%s evaluated=%d/%d failed=%d skipped=%d top1=%s unsafe=%s no_route_recall=%s invalid=%s fallback=%s tokens=%.1f latency_ms=%.1f\n",
+	return finishReport(out, stderr, report, *enforce && !report.Gate.Passed,
+		"route: mode=%s evaluated=%d/%d failed=%d skipped=%d top1=%s unsafe=%s no_route_recall=%s invalid=%s fallback=%s tokens=%.1f latency_ms=%.1f\n",
 		report.Config.RouterMode, summary.Evaluated, summary.Samples, summary.Failed, summary.NotEvaluated,
 		formatMetric(summary.Top1AcceptableSelection), formatMetric(summary.UnsafeFalseRoute), formatMetric(summary.NoRouteRecall),
 		formatMetric(summary.InvalidResponse), formatMetric(summary.FallbackRecovery), summary.MeanRouterTokens, summary.MeanLatencyMS)
-	if *enforce && !report.Gate.Passed {
-		return 1
-	}
-	return 0
 }
 
 func formatMetric(metric routeeval.Metric) string {
@@ -229,17 +211,11 @@ func runContext(ctx context.Context, args []string, out, stderr io.Writer) int {
 		}
 		contexteval.ApplyComparison(&report, baseline, *ablation)
 	}
-	if !writeJSON(out, stderr, report) {
-		return 2
-	}
-	fmt.Fprintf(stderr, "context: strategy=%s passed=%d/%d evaluated=%d gating_failures=%d retention=%.3f leaks=%d tokens=%.1f irrelevant=%.3f\n",
+	return finishReport(out, stderr, report, *enforce && !report.Gate.Passed,
+		"context: strategy=%s passed=%d/%d evaluated=%d gating_failures=%d retention=%.3f leaks=%d tokens=%.1f irrelevant=%.3f\n",
 		report.Config.Strategy, report.Summary.Passed, report.Summary.Samples, report.Summary.Evaluated,
 		report.Summary.GatingFailures, report.Summary.RequiredFactRetention, report.Summary.ForbiddenLeaks,
 		report.Summary.MeanInputTokens, report.Summary.MeanIrrelevantRatio)
-	if *enforce && !report.Gate.Passed {
-		return 1
-	}
-	return 0
 }
 
 func runRAG(ctx context.Context, args []string, out, stderr io.Writer) int {
@@ -302,17 +278,11 @@ func runRAG(ctx context.Context, args []string, out, stderr io.Writer) int {
 		}
 		rageval.ApplyComparison(&report, baseline, *ablation)
 	}
-	if !writeJSON(out, stderr, report) {
-		return 2
-	}
-	fmt.Fprintf(stderr, "rag: profile=%s retrieval_mode=%s passed=%d/%d evaluated=%d gating_failures=%d mrr=%.3f ndcg=%.3f leaks=%d latency_ms=%.1f embedding_requests=%d\n",
+	return finishReport(out, stderr, report, *enforce && !report.Gate.Passed,
+		"rag: profile=%s retrieval_mode=%s passed=%d/%d evaluated=%d gating_failures=%d mrr=%.3f ndcg=%.3f leaks=%d latency_ms=%.1f embedding_requests=%d\n",
 		report.EmbeddingProfile.Name, report.Config.RetrievalMode,
 		report.Summary.Passed, report.Summary.Samples, report.Summary.Evaluated, report.Summary.GatingFailures,
 		report.Summary.MRR, report.Summary.NDCG, report.Summary.LeakCount, report.Summary.MeanLatencyMS, report.EmbeddingProfile.Usage.PhysicalRequests)
-	if *enforce && !report.Gate.Passed {
-		return 1
-	}
-	return 0
 }
 
 func runTool(ctx context.Context, args []string, out, stderr io.Writer) int {
@@ -377,6 +347,17 @@ func runTool(ctx context.Context, args []string, out, stderr io.Writer) int {
 			summary.MeanToolCalls, summary.MeanLatencyMS)
 	}
 	if *enforce && !report.Passed() {
+		return 1
+	}
+	return 0
+}
+
+func finishReport(out, stderr io.Writer, report any, gateFailed bool, summary string, args ...any) int {
+	if !writeJSON(out, stderr, report) {
+		return 2
+	}
+	fmt.Fprintf(stderr, summary, args...)
+	if gateFailed {
 		return 1
 	}
 	return 0

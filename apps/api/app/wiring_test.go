@@ -33,7 +33,7 @@ func (s *answerRelevanceEmbeddingClientStub) EmbedText(_ context.Context, input 
 }
 
 func TestSplitOrigins(t *testing.T) {
-	got := splitOrigins(" http://localhost:3000,https://agentflow.example.com, ,")
+	got := splitCSV(" http://localhost:3000,https://agentflow.example.com, ,")
 	want := []string{"http://localhost:3000", "https://agentflow.example.com"}
 	if !reflect.DeepEqual(got, want) {
 		t.Fatalf("split origins: got %#v want %#v", got, want)
@@ -42,7 +42,7 @@ func TestSplitOrigins(t *testing.T) {
 
 func TestNewStoreRequiresPostgresWithoutFallback(t *testing.T) {
 	for _, databaseURL := range []string{"", "://invalid"} {
-		backend, err := newStore(config.Config{DatabaseURL: databaseURL})
+		backend, err := New(config.Config{DatabaseURL: databaseURL})
 		if err == nil {
 			t.Fatalf("invalid PostgreSQL configuration must fail, backend=%T err=%v", backend, err)
 		}
