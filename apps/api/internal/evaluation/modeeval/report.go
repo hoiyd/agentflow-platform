@@ -14,12 +14,7 @@ import (
 type Options struct {
 	runtimehost.Options
 	DatasetPath    string `json:"-"`
-	EvidenceMode   string `json:"evidence_mode"`
-	Trials         int    `json:"trials"`
-	MaxTokens      int    `json:"max_total_tokens"`
-	SuiteTimeoutMS int64  `json:"suite_timeout_ms"`
 	ApprovalPolicy string `json:"approval_policy"`
-	Revision       string `json:"-"`
 }
 
 type Approval struct {

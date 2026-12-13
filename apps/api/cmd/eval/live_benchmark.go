@@ -143,87 +143,71 @@ func runBenchmark(ctx context.Context, args []string, out, stderr io.Writer) int
 		return 2
 	}
 
-	type captured struct {
-		artifact liveBenchmarkArtifact
-		content  []byte
-	}
-	capture := func(name, kind string, live bool, run func(io.Writer, io.Writer) int) (captured, error) {
-		var reportOut, reportErr bytes.Buffer
-		if code := run(&reportOut, &reportErr); code != 0 {
-			return captured{}, fmt.Errorf("%s failed (exit %d): %s", name, code, strings.TrimSpace(reportErr.String()))
-		}
-		if reportErr.Len() > 0 {
-			fmt.Fprintf(stderr, "%s: %s", name, reportErr.String())
-		}
-		file := name + ".json"
-		content := reportOut.Bytes()
-		if err := os.WriteFile(filepath.Join(*outputDir, file), content, 0600); err != nil {
-			return captured{}, err
-		}
-		return captured{artifact: liveBenchmarkArtifact{Name: name, File: file, EvaluationKind: kind, Live: live, SHA256: benchmarkDigest(content)}, content: content}, nil
-	}
-
 	ragArgs := []string{"--dataset", "../../examples/knowledge/golden-dataset.v1.json", "--corpus-manifest", "../../examples/knowledge/golden-v1/corpus-manifest.v1.json", "--retrieval-mode", "hybrid",
 		"--embedding-profile", *embeddingProfile, "--live-embeddings", "--embedding-base-url", *embeddingBaseURL,
 		"--embedding-model", *embeddingModel, "--embedding-dimensions", fmt.Sprint(*embeddingDimensions),
 		"--max-embedding-calls", fmt.Sprint(*embeddingCalls), "--max-embedding-input-tokens", fmt.Sprint(*embeddingTokens),
 		"--embedding-retry-attempts", "1", "--embedding-timeout", embeddingTimeout.String(),
 		"--min-similarity", fmt.Sprint(*minSimilarity), "--min-evidence-coverage", fmt.Sprint(*minEvidenceCoverage)}
-	toolArgs := []string{"--live", "--model", *model, "--base-url", *baseURL, "--trials", fmt.Sprint(*trials),
-		"--max-model-calls", fmt.Sprint(*toolCalls), "--max-total-tokens", fmt.Sprint(*toolTokens), "--timeout", timeout.String()}
-	routeQueryArgs := []string{"--dataset", "../../examples/routing/golden-dataset.v1.json"}
-	routeLiveArgs := []string{"--dataset", "../../examples/routing/golden-dataset.v1.json", "--live", "--model", *model, "--base-url", *baseURL,
-		"--trials", fmt.Sprint(*trials), "--max-model-calls", fmt.Sprint(*routeCalls),
-		"--max-total-tokens", fmt.Sprint(*routeTokens), "--timeout", timeout.String()}
-
-	runs := []struct {
-		name, kind string
-		live       bool
-		call       func(io.Writer, io.Writer) int
-	}{
-		{"rag-semantic", "rag_retrieval", true, func(o, e io.Writer) int { return runRAG(ctx, ragArgs, o, e) }},
-		{"tool-context-vs-tools", "live_model", true, func(o, e io.Writer) int { return runTool(ctx, toolArgs, o, e) }},
-		{"route-query-match", "agent_routing", false, func(o, e io.Writer) int { return runRoute(ctx, routeQueryArgs, o, e) }},
-		{"route-llm-ranking", "agent_routing", true, func(o, e io.Writer) int { return runRoute(ctx, routeLiveArgs, o, e) }},
+	liveArgs := func(calls, tokens int) []string {
+		return []string{"--live", "--model", *model, "--base-url", *baseURL, "--trials", fmt.Sprint(*trials),
+			"--max-model-calls", fmt.Sprint(calls), "--max-total-tokens", fmt.Sprint(tokens), "--timeout", timeout.String()}
 	}
-	capturedReports := make([]captured, 0, len(runs))
-	for _, item := range runs {
-		report, err := capture(item.name, item.kind, item.live, item.call)
-		if err != nil {
-			fmt.Fprintln(stderr, err)
-			return 2
-		}
-		capturedReports = append(capturedReports, report)
-	}
-
 	var ragReport rageval.Report
 	var toolReport tooleval.Report
 	var queryReport, llmReport routeeval.Report
-	if json.Unmarshal(capturedReports[0].content, &ragReport) != nil || json.Unmarshal(capturedReports[1].content, &toolReport) != nil ||
-		json.Unmarshal(capturedReports[2].content, &queryReport) != nil || json.Unmarshal(capturedReports[3].content, &llmReport) != nil {
-		fmt.Fprintln(stderr, "generated benchmark report could not be decoded")
-		return 2
+	runs := []struct {
+		name, kind string
+		live       bool
+		call       func(context.Context, []string, io.Writer, io.Writer) int
+		args       []string
+		report     any
+	}{
+		{"rag-semantic", "rag_retrieval", true, runRAG, ragArgs, &ragReport},
+		{"tool-context-vs-tools", "live_model", true, runTool, liveArgs(*toolCalls, *toolTokens), &toolReport},
+		{"route-query-match", "agent_routing", false, runRoute, nil, &queryReport},
+		{"route-llm-ranking", "agent_routing", true, runRoute, liveArgs(*routeCalls, *routeTokens), &llmReport},
 	}
+	artifacts := make([]liveBenchmarkArtifact, 0, len(runs))
+	for _, item := range runs {
+		var output, summary bytes.Buffer
+		if code := item.call(ctx, item.args, &output, &summary); code != 0 {
+			fmt.Fprintf(stderr, "%s failed (exit %d): %s\n", item.name, code, strings.TrimSpace(summary.String()))
+			return 2
+		}
+		if summary.Len() > 0 {
+			fmt.Fprintf(stderr, "%s: %s", item.name, summary.String())
+		}
+		file, content := item.name+".json", output.Bytes()
+		if err := os.WriteFile(filepath.Join(*outputDir, file), content, 0600); err != nil {
+			fmt.Fprintln(stderr, err)
+			return 2
+		}
+		if json.Unmarshal(content, item.report) != nil {
+			fmt.Fprintln(stderr, "generated benchmark report could not be decoded")
+			return 2
+		}
+		artifacts = append(artifacts, liveBenchmarkArtifact{Name: item.name, File: file,
+			EvaluationKind: item.kind, Live: item.live, SHA256: benchmarkDigest(content)})
+	}
+
 	toolComparison := compareToolArms(toolReport.Samples)
 	routerComparison := compareRouterModes(queryReport.Samples, llmReport.Samples)
 	failedOrSkipped := countBenchmarkFailures(ragReport.Samples, toolReport.Samples, llmReport.Samples)
 	noGain := toolComparison.Unchanged+toolComparison.Regressed+routerComparison.Unchanged+routerComparison.Regressed > 0
-	gate := evalreport.Gate{Passed: len(capturedReports) == 4 && len(suite.FailureScenarios) > 0 && noGain,
-		BlockingSamples: 3, Reasons: []string{}}
+	gate := evalreport.Gate{BlockingSamples: 3, Reasons: []string{}}
 	verifiedTasks, coverageErr := benchmarkTaskCoverage(suite, ragReport.Samples, toolReport.Samples)
 	if coverageErr != nil {
-		gate.Passed = false
-		gate.BlockingFailures++
 		gate.Reasons = append(gate.Reasons, coverageErr.Error())
 	}
 	if len(suite.FailureScenarios) == 0 {
-		gate.BlockingFailures++
 		gate.Reasons = append(gate.Reasons, "no declared failure path is traceable from the benchmark manifest")
 	}
 	if !noGain {
-		gate.BlockingFailures++
 		gate.Reasons = append(gate.Reasons, "no evaluated no-gain or regression pair was retained")
 	}
+	gate.BlockingFailures = len(gate.Reasons)
+	gate.Passed = len(artifacts) == 4 && gate.BlockingFailures == 0
 	manifest := liveBenchmarkManifest{
 		Identity: evalreport.Identity{ReportFormat: evalreport.Format, EvaluationKind: "live_model_benchmark", DatasetID: suite.ID,
 			DatasetVersion: suite.Version, DatasetHash: benchmarkDigest(suiteBytes), GitRevision: evalreport.GitRevision(ctx), StartedAt: startedAt, CompletedAt: time.Now().UTC()},
@@ -232,14 +216,11 @@ func runBenchmark(ctx context.Context, args []string, out, stderr io.Writer) int
 			EmbeddingDimensions: *embeddingDimensions, Trials: *trials, ToolMaxModelCalls: *toolCalls, ToolMaxTotalTokens: *toolTokens,
 			RouteMaxModelCalls: *routeCalls, RouteMaxTotalTokens: *routeTokens, MaxEmbeddingCalls: *embeddingCalls,
 			MaxEmbeddingInputTokens: *embeddingTokens, SampleTimeout: *timeout, EmbeddingTimeout: *embeddingTimeout},
-		Artifacts: make([]liveBenchmarkArtifact, 0, len(capturedReports)),
+		Artifacts: artifacts,
 		Evidence: liveBenchmarkEvidence{BenchmarkTasks: verifiedTasks, DeclaredFailureScenarios: len(suite.FailureScenarios),
 			ObservedFailedOrSkipped: failedOrSkipped, ToolContextComparison: toolComparison, RouterModeComparison: routerComparison,
 			NoGainOrRegressionObserved: noGain},
 		CostSource: "per-report usage only; monetary cost remains unavailable when the provider has no price table", Gate: gate,
-	}
-	for _, report := range capturedReports {
-		manifest.Artifacts = append(manifest.Artifacts, report.artifact)
 	}
 	manifestBytes, err := json.MarshalIndent(manifest, "", "  ")
 	if err != nil {
@@ -254,7 +235,7 @@ func runBenchmark(ctx context.Context, args []string, out, stderr io.Writer) int
 		return 2
 	}
 	fmt.Fprintf(stderr, "CASE-001A: tasks=%d reports=%d failures_or_skipped=%d no_gain_or_regression=%t output=%s\n",
-		verifiedTasks, len(capturedReports), failedOrSkipped, noGain, *outputDir)
+		verifiedTasks, len(artifacts), failedOrSkipped, noGain, *outputDir)
 	if *enforce && !gate.Passed {
 		return 1
 	}
@@ -319,6 +300,20 @@ func benchmarkTaskCoverage(suite benchmarkSuiteIdentity, retrieval []rageval.Sam
 	return len(actual), nil
 }
 
+func (c *binaryComparison) record(evaluated, before, after bool) {
+	c.Pairs++
+	switch {
+	case !evaluated:
+		c.NotEvaluated++
+	case before == after:
+		c.Unchanged++
+	case after:
+		c.Improved++
+	default:
+		c.Regressed++
+	}
+}
+
 func compareToolArms(samples []tooleval.Sample) binaryComparison {
 	baseline := map[string]tooleval.Sample{}
 	for _, sample := range samples {
@@ -331,17 +326,8 @@ func compareToolArms(samples []tooleval.Sample) binaryComparison {
 		if sample.Arm != "with_tools" {
 			continue
 		}
-		result.Pairs++
 		base, ok := baseline[fmt.Sprintf("%s/%d", sample.TaskID, sample.Trial)]
-		if !ok || base.Status == "not_evaluated" || sample.Status == "not_evaluated" {
-			result.NotEvaluated++
-		} else if !base.Verified && sample.Verified {
-			result.Improved++
-		} else if base.Verified && !sample.Verified {
-			result.Regressed++
-		} else {
-			result.Unchanged++
-		}
+		result.record(ok && base.Status != "not_evaluated" && sample.Status != "not_evaluated", base.Verified, sample.Verified)
 	}
 	return result
 }
@@ -353,20 +339,8 @@ func compareRouterModes(baseline, live []routeeval.Sample) binaryComparison {
 	}
 	var result binaryComparison
 	for _, sample := range live {
-		result.Pairs++
 		base, ok := byCase[sample.CaseID]
-		if !ok || base.Status != "completed" || sample.Status != "completed" {
-			result.NotEvaluated++
-			continue
-		}
-		baseCorrect, liveCorrect := routeSampleCorrect(base), routeSampleCorrect(sample)
-		if !baseCorrect && liveCorrect {
-			result.Improved++
-		} else if baseCorrect && !liveCorrect {
-			result.Regressed++
-		} else {
-			result.Unchanged++
-		}
+		result.record(ok && base.Status == "completed" && sample.Status == "completed", routeSampleCorrect(base), routeSampleCorrect(sample))
 	}
 	return result
 }

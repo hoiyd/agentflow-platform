@@ -47,7 +47,7 @@ func Run(ctx context.Context, opts Options) (Report, error) {
 	report := Report{
 		Identity: evalreport.Identity{ReportFormat: evalreport.Format, EvaluationKind: "offline_context_quality",
 			DatasetID: data.ID, DatasetVersion: data.Version, DatasetHash: hash,
-			GitRevision: normalizeRevision(opts.Revision), StartedAt: startedAt},
+			GitRevision: evalreport.NormalizeRevision(opts.Revision), StartedAt: startedAt},
 		SchemaVersion: SchemaVersion,
 		Config: Config{Strategy: opts.Strategy, Model: data.Model, AssemblerVersion: contextassembly.AssemblerVersion,
 			CompactionAlgorithm: contextcompaction.AlgorithmVersion, Assembly: config,
@@ -61,11 +61,4 @@ func Run(ctx context.Context, opts Options) (Report, error) {
 	report.Summary, report.Gate = summarize(report.Samples)
 	report.CompletedAt = time.Now().UTC()
 	return report, nil
-}
-
-func normalizeRevision(value string) string {
-	if strings.TrimSpace(value) == "" {
-		return "unknown"
-	}
-	return strings.TrimSpace(value)
 }

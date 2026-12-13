@@ -15,11 +15,6 @@ type FileSkillOptions struct {
 	runtimehost.Options
 	DatasetPath      string  `json:"-"`
 	SkillDirectory   string  `json:"-"`
-	Revision         string  `json:"-"`
-	EvidenceMode     string  `json:"evidence_mode"`
-	Trials           int     `json:"trials"`
-	MaxTokens        int     `json:"max_total_tokens"`
-	SuiteTimeoutMS   int64   `json:"suite_timeout_ms"`
 	MaxTokenRatio    float64 `json:"max_token_ratio"`
 	MaxExtraRequests int     `json:"max_extra_requests"`
 }

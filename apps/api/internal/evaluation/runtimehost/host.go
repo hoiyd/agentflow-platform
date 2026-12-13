@@ -23,6 +23,7 @@ import (
 	"agentflow-platform/apps/api/internal/config"
 	"agentflow-platform/apps/api/internal/credential"
 	"agentflow-platform/apps/api/internal/domain"
+	"agentflow-platform/apps/api/internal/evaluation/evalreport"
 	"agentflow-platform/apps/api/internal/failure"
 	"agentflow-platform/apps/api/internal/identity"
 	"agentflow-platform/apps/api/internal/inference/routing"
@@ -64,6 +65,11 @@ type Options struct {
 	SampleCalls           int    `json:"sample_max_model_calls"`
 	SampleTokens          int    `json:"sample_max_tokens"`
 	TimeoutMS             int64  `json:"sample_timeout_ms"`
+	EvidenceMode          string `json:"evidence_mode"`
+	Trials                int    `json:"trials"`
+	MaxTokens             int    `json:"max_total_tokens"`
+	SuiteTimeoutMS        int64  `json:"suite_timeout_ms"`
+	Revision              string `json:"-"`
 }
 
 func (o Options) ModelTarget() *url.URL {
@@ -76,10 +82,22 @@ func (o Options) ModelTarget() *url.URL {
 	return target
 }
 
-func (o Options) ValidSuiteBudget(trials, maxTokens int, suiteTimeoutMS int64) bool {
-	return trials >= 1 && trials <= 20 && o.MaxRequests > 0 && o.SampleCalls > 0 &&
-		o.SampleTokens > 0 && maxTokens >= o.SampleTokens && o.TimeoutMS >= 10 && o.TimeoutMS <= 300000 &&
-		suiteTimeoutMS >= o.TimeoutMS && suiteTimeoutMS <= 600000
+func (o Options) ValidSuiteBudget() bool {
+	return o.Trials >= 1 && o.Trials <= 20 && o.MaxRequests > 0 && o.SampleCalls > 0 &&
+		o.SampleTokens > 0 && o.MaxTokens >= o.SampleTokens && o.TimeoutMS >= 10 && o.TimeoutMS <= 300000 &&
+		o.SuiteTimeoutMS >= o.TimeoutMS && o.SuiteTimeoutMS <= 600000
+}
+
+// Every arm must fit its full token ceiling before starting. Skipped arms
+// remain in the report with the first reason the suite stopped.
+func (o Options) StopReason(ctx context.Context, requests, tokens int, canceled string) string {
+	if ctx.Err() != nil {
+		return canceled
+	}
+	if requests >= o.MaxRequests || o.MaxTokens-tokens < o.SampleTokens {
+		return "suite_budget_exhausted"
+	}
+	return ""
 }
 
 type Spec struct {
@@ -250,6 +268,14 @@ func New(ctx context.Context, spec Spec, opts Options) (_ *Host, err error) {
 }
 
 func (h *Host) Requests() int { return h.guard.count() }
+
+func (h *Host) CloseReport(gate *evalreport.Gate, err *error, reason string) {
+	if closeErr := h.Close(); closeErr != nil {
+		gate.Passed = false
+		gate.Reasons = append(gate.Reasons, reason)
+		*err = errors.Join(*err, closeErr)
+	}
+}
 
 func (h *Host) Close() error {
 	if h.api != nil {

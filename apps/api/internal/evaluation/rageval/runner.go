@@ -105,7 +105,7 @@ func Run(ctx context.Context, opts Options) (Report, error) {
 	}
 	report := Report{Identity: evalreport.Identity{ReportFormat: evalreport.Format, EvaluationKind: evaluationKind,
 		DatasetID: dataset.ID, DatasetVersion: dataset.Version, DatasetHash: datasetHash,
-		GitRevision: normalizedRevision(opts.Revision), StartedAt: startedAt}, SchemaVersion: SchemaVersion,
+		GitRevision: evalreport.NormalizeRevision(opts.Revision), StartedAt: startedAt}, SchemaVersion: SchemaVersion,
 		Corpus: CorpusIdentity{DatasetID: manifest.DatasetID, Version: manifest.Version, Hash: corpusHash, Documents: len(documents)},
 		Config: Config{TopK: opts.TopK, MinSimilarity: opts.MinSimilarity,
 			MinimumEvidenceCoverage: opts.MinimumEvidenceCoverage, Chunker: rag.DocumentChunkerVersion, RetrievalMode: opts.RetrievalMode},
@@ -177,11 +177,4 @@ func finishReport(report *Report, embedder *evaluationEmbedder) {
 	}
 	report.EmbeddingProfile.Usage = usage
 	report.CompletedAt = time.Now().UTC()
-}
-
-func normalizedRevision(value string) string {
-	if strings.TrimSpace(value) == "" {
-		return "unknown"
-	}
-	return strings.TrimSpace(value)
 }

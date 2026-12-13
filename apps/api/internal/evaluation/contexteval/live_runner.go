@@ -52,7 +52,7 @@ func RunLive(ctx context.Context, client *openai.Client, opts LiveOptions) (Live
 	requests := &liveRequestBudget{max: opts.MaxModelCalls}
 	client.SetRequestLimiter(requests)
 	report := LiveReport{Identity: evalreport.Identity{ReportFormat: evalreport.Format, EvaluationKind: "compaction_fidelity_continuation",
-		DatasetID: data.ID, DatasetVersion: data.Version, DatasetHash: hash, GitRevision: normalizeRevision(opts.Revision), StartedAt: time.Now().UTC()},
+		DatasetID: data.ID, DatasetVersion: data.Version, DatasetHash: hash, GitRevision: evalreport.NormalizeRevision(opts.Revision), StartedAt: time.Now().UTC()},
 		SchemaVersion: liveReportSchema, Config: opts, Model: identity.Model, Provider: identity.Provider, Sampling: identity.GenerationPolicy,
 		Assembly: config, Algorithm: contextcompaction.AlgorithmVersion, SensorVersion: "typed-claims-exact-provenance-v3",
 		PromptHash: liveDigest(probeSystem + continuationSystem + responseInstructions), Dataset: data,

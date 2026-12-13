@@ -11,7 +11,6 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"strings"
 	"time"
 )
 
@@ -57,7 +56,7 @@ func Run(ctx context.Context, completer provider.TextCompleter, opts Options) (R
 	startedAt := time.Now().UTC()
 	report := Report{
 		Identity: evalreport.Identity{ReportFormat: evalreport.Format, EvaluationKind: "agent_routing", DatasetID: data.ID,
-			DatasetVersion: data.Version, DatasetHash: datasetHash, GitRevision: normalizeRevision(opts.Revision), StartedAt: startedAt},
+			DatasetVersion: data.Version, DatasetHash: datasetHash, GitRevision: evalreport.NormalizeRevision(opts.Revision), StartedAt: startedAt},
 		SchemaVersion: SchemaVersion,
 		Config: Config{Policy: policy, RouterMode: opts.RouterMode, PromptRevision: PromptRevision,
 			PromptHash: digest([]byte(systemPrompt)), AgentCatalogHash: agentCatalogHash(data.Agents), Model: opts.Model,
@@ -98,11 +97,4 @@ func Run(ctx context.Context, completer provider.TextCompleter, opts Options) (R
 	report.Gate = gate(report.Samples)
 	report.CompletedAt = time.Now().UTC()
 	return report, nil
-}
-
-func normalizeRevision(value string) string {
-	if strings.TrimSpace(value) == "" {
-		return "unknown"
-	}
-	return strings.TrimSpace(value)
 }

@@ -31,6 +31,13 @@ type Identity struct {
 	CompletedAt    time.Time `json:"completed_at"`
 }
 
+func NormalizeRevision(value string) string {
+	if value = strings.TrimSpace(value); value == "" {
+		return "unknown"
+	}
+	return value
+}
+
 type Gate struct {
 	Passed           bool     `json:"passed"`
 	BlockingSamples  int      `json:"blocking_samples"`
