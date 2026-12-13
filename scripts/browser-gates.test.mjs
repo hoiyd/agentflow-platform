@@ -11,7 +11,7 @@ test("the original gates remain assigned to isolated compatible profiles", () =>
   const expected = [
     "project-guidance.spec.ts", "project-guidance-workbench.spec.ts", "project-guidance-boundaries.spec.ts",
     "tool-discovery.spec.ts", "mcp.spec.ts", "mcp-connections.spec.ts",
-    "filesystem-read.spec.ts", "skill-policy.spec.ts", "structured-output.spec.ts",
+    "filesystem-read.spec.ts", "skill-policy.spec.ts", "skill-review.spec.ts", "structured-output.spec.ts",
     "planning.spec.ts", "filesystem-write.spec.ts", "tool-approval.spec.ts", "identity.spec.ts",
     "resource-authorization.spec.ts", "workspace-agent-config.spec.ts", "agent-selection.spec.ts",
     "execution-boundaries.spec.ts", "sandbox-command.spec.ts", "tool-progress.spec.ts",

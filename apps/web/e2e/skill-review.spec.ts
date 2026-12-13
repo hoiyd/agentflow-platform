@@ -46,12 +46,15 @@ test("reviewed package changes require renewed approval without replacing frozen
     expect(accepted.ok()).toBe(true);
     await page.getByRole("button", { name: "New conversation", exact: true }).click();
     await page.getByRole("region", { name: "Chat mode" }).getByRole("button", { name: /Single agent/ }).click();
+    await page.getByRole("button", { name: /^Agent: / }).click();
+    await page.getByRole("option", { name: agent.name, exact: true }).click();
     await page.getByPlaceholder("Ask AgentFlow anything...").fill("skill-policy-gate-auto: pause-for-audience before reviewing the updated method");
     await page.getByRole("button", { name: "Send message", exact: true }).click();
     await expect(page.getByLabel("Your answer", { exact: true })).toBeVisible();
     const paused = (await page.getByRole("link", { name: "View trace", exact: true }).getAttribute("href"))!.split("/").at(-1)!;
     const pausedReplay = await (await request.get(`${api}/api/runs/${paused}/replay`, { headers })).json();
 
+    expect(pausedReplay.runtime_snapshot.agent.id).toBe(agent.id);
     await control("revoke");
     const revoked = await request.patch(`${api}/api/agents/${agent.id}`, { headers, data: { skills: ["auto-review"] } });
     expect(revoked.status()).toBe(400);
@@ -74,7 +77,7 @@ test("reviewed package changes require renewed approval without replacing frozen
         ],
         limitations: [
           "deterministic provider", "canonical runtime-content hash, not whole-tree signature", "operator trust",
-          "Continue at plan approval, not arbitrary interrupted Single Resume"
+          "Resume from a bound clarification, not an arbitrary interruption"
         ]
       }, null, 2),
       contentType: "application/json"

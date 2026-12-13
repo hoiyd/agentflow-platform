@@ -149,12 +149,14 @@ test("Workspace MCP connections: UI lifecycle, real calls and durable Replay", a
     expect(JSON.stringify(replay)).not.toContain(fixture.token);
     runs.push({ mode, run_id: runID, conversation_id: conversation.id, source: replay.runtime_snapshot.tools.find((t: { name: string }) => t.name === toolName)?.source });
   }
-  expect(new Set(runs.map(run => run.conversation_id)).size).toBe(3);
+  expect(new Set(runs.map(run => run.conversation_id)).size).toBe(runs.length);
   const creation = page.waitForResponse(response => response.request().method() === "POST" && new URL(response.url()).pathname === "/api/conversations");
   await page.getByRole("button", { name: "New conversation", exact: true }).click();
   expect((await creation).status()).toBe(201);
   await expect(page.getByRole("link", { name: "View trace", exact: true })).toHaveCount(0);
   await page.getByRole("region", { name: "Chat mode" }).getByRole("button", { name: /Single agent/ }).click();
+  await page.getByRole("button", { name: /^Agent: / }).click();
+  await page.getByRole("option", { name: agent.name, exact: true }).click();
   await page.getByPlaceholder("Ask AgentFlow anything...").fill("clarification-gate: confirm the audience before reading the guide");
   await page.getByRole("button", { name: "Send message", exact: true }).click();
   await expect(page.getByLabel("Your answer", { exact: true })).toBeVisible();

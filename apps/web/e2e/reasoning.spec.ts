@@ -22,7 +22,6 @@ async function createReasoningAgent(page: Page, mode: string) {
   await dialog.getByLabel("Name", { exact: true }).fill(`Reasoning ${mode}`);
   await dialog.getByRole("textbox", { name: "Description", exact: true }).fill("reasoning-display calculator specialist");
   await dialog.getByRole("textbox", { name: "System prompt", exact: true }).fill("Calculate and explain the result.");
-  await dialog.getByRole("textbox", { name: "Example tasks", exact: true }).fill("reasoning-display calculate two Tool rounds");
   await dialog.getByLabel("Memory retrieval", { exact: true }).uncheck();
   await dialog.getByLabel("Knowledge retrieval", { exact: true }).uncheck();
   await dialog.getByRole("checkbox", { name: "calculator", exact: true }).check();

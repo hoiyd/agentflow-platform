@@ -15,7 +15,6 @@ test(`${mode}: committed answer and reasoning survive refresh, reset and cancell
   await dialog.getByLabel("Name", { exact: true }).fill(`Partial recovery ${mode}`);
   await dialog.getByRole("textbox", { name: "Description", exact: true }).fill("partial recovery fixture specialist");
   await dialog.getByRole("textbox", { name: "System prompt", exact: true }).fill("Use the clock and explain evidence.");
-  await dialog.getByRole("textbox", { name: "Example tasks", exact: true }).fill("reasoning-partial-gate checkpoint recovery");
   await dialog.getByLabel("Memory retrieval", { exact: true }).uncheck();
   await dialog.getByLabel("Knowledge retrieval", { exact: true }).uncheck();
   await dialog.getByRole("checkbox", { name: "get_current_time", exact: true }).check();

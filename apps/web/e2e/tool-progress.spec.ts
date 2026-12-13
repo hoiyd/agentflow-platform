@@ -20,7 +20,6 @@ for (const mode of ["Single agent", "Bounded loop"]) {
         await dialog.getByRole("textbox", { name: "Description", exact: true }).fill("Execute sandbox progress fixture");
         await dialog.getByRole("textbox", { name: "System prompt", exact: true }).fill("Use sandbox_command and report its final receipt.");
         await dialog.getByLabel("sandbox_command", { exact: true }).check();
-        await dialog.getByRole("textbox", { name: "Example tasks", exact: true }).fill("sandbox-gate progress-wait");
         await dialog.getByLabel("Memory retrieval", { exact: true }).uncheck();
         await dialog.getByLabel("Knowledge retrieval", { exact: true }).uncheck();
         const createdAgent = page.waitForResponse(response => response.request().method() === "POST" && response.url().endsWith("/api/agents"));
