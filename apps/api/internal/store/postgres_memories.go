@@ -48,10 +48,7 @@ func (s *PostgresStore) CreateMemoryCandidate(candidate domain.MemoryCandidate) 
 	if rows == 1 {
 		return candidate, true, tx.Commit()
 	}
-	existing, err := scanMemoryCandidate(tx.QueryRow(`
-		SELECT id,conversation_id,run_id,source_message_id,source_role,kind,content,status,
-			extraction_reason,policy_reason,confidence,created_at,workspace_id
-		FROM memory_candidates WHERE id=$1`, candidate.ID))
+	existing, err := scanMemoryCandidate(tx.QueryRow(memoryCandidateSelect+` WHERE id=$1`, candidate.ID))
 	if err != nil {
 		return domain.MemoryCandidate{}, false, err
 	}
@@ -62,8 +59,7 @@ func (s *PostgresStore) CreateMemoryCandidate(candidate domain.MemoryCandidate) 
 }
 
 func (s *PostgresStore) ListMemoryCandidates(conversationID string) ([]domain.MemoryCandidate, error) {
-	query := `SELECT id,conversation_id,run_id,source_message_id,source_role,kind,content,status,
-		extraction_reason,policy_reason,confidence,created_at,workspace_id FROM memory_candidates`
+	query := memoryCandidateSelect
 	args := []any{}
 	if strings.TrimSpace(conversationID) != "" {
 		query += " WHERE conversation_id=$1"
@@ -241,49 +237,33 @@ func scanRetrievedMemory(row scanner) (domain.RetrievedMemory, error) {
 	return item, nil
 }
 
+const memoryCandidateSelect = `SELECT id, COALESCE(conversation_id,''), COALESCE(run_id,''),
+	source_message_id, source_role, kind, content, status, extraction_reason, policy_reason,
+	confidence, created_at, workspace_id FROM memory_candidates`
+
 func scanMemoryCandidate(row scanner) (domain.MemoryCandidate, error) {
 	var item domain.MemoryCandidate
-	var conversationID sql.NullString
-	var runID sql.NullString
-	var status string
-	if err := row.Scan(
-		&item.ID, &conversationID, &runID, &item.SourceMessageID, &item.SourceRole,
-		&item.Kind, &item.Content, &status, &item.ExtractionReason, &item.PolicyReason, &item.Confidence, &item.CreatedAt,
-		&item.WorkspaceID,
-	); err != nil {
+	if err := row.Scan(&item.ID, &item.ConversationID, &item.RunID, &item.SourceMessageID, &item.SourceRole,
+		&item.Kind, &item.Content, &item.Status, &item.ExtractionReason, &item.PolicyReason, &item.Confidence,
+		&item.CreatedAt, &item.WorkspaceID); err != nil {
 		return domain.MemoryCandidate{}, err
 	}
-	item.ConversationID = conversationID.String
-	item.RunID = runID.String
-	item.Status = domain.MemoryCandidateStatus(status)
 	return item, nil
 }
 
-const memoryColumns = `m.id, m.workspace_id, m.user_id, m.project_id, m.conversation_id, m.run_id, m.source_message_id,
+const memoryColumns = `m.id, COALESCE(m.workspace_id::text,''), COALESCE(m.user_id,''), COALESCE(m.project_id,''),
+	COALESCE(m.conversation_id,''), COALESCE(m.run_id,''), COALESCE(m.source_message_id,''),
 	m.kind, m.content, m.metadata, m.created_at, m.updated_at, m.version, m.deleted_at`
 
 func scanMemory(row scanner, scores ...any) (domain.Memory, error) {
 	var item domain.Memory
-	var metadataJSON []byte
-	var workspaceID, userID, projectID, conversationID, runID, sourceMessageID sql.NullString
 	columns := []any{
-		&item.ID, &workspaceID, &userID, &projectID, &conversationID, &runID,
-		&sourceMessageID, &item.Kind, &item.Content, &metadataJSON, &item.CreatedAt, &item.UpdatedAt,
+		&item.ID, &item.WorkspaceID, &item.UserID, &item.ProjectID, &item.ConversationID, &item.RunID,
+		&item.SourceMessageID, &item.Kind, &item.Content, jsonColumn{&item.Metadata}, &item.CreatedAt, &item.UpdatedAt,
 		&item.Version, &item.DeletedAt,
 	}
 	if err := row.Scan(append(columns, scores...)...); err != nil {
 		return domain.Memory{}, err
-	}
-	item.WorkspaceID = workspaceID.String
-	item.UserID = userID.String
-	item.ProjectID = projectID.String
-	item.ConversationID = conversationID.String
-	item.RunID = runID.String
-	item.SourceMessageID = sourceMessageID.String
-	if len(metadataJSON) > 0 {
-		if err := json.Unmarshal(metadataJSON, &item.Metadata); err != nil {
-			return domain.Memory{}, err
-		}
 	}
 	if item.Metadata == nil {
 		item.Metadata = map[string]any{}

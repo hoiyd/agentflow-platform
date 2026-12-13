@@ -20,11 +20,7 @@ const toolApprovalSchema = `CREATE TABLE IF NOT EXISTS tool_approvals (
 
 func scanToolApproval(row scanner) (approval.Mutation, error) {
 	var m approval.Mutation
-	var data []byte
-	err := row.Scan(&data, &m.Checkpoint, &m.Claim)
-	if err == nil {
-		err = json.Unmarshal(data, &m.ToolApproval)
-	}
+	err := row.Scan(jsonColumn{&m.ToolApproval}, &m.Checkpoint, &m.Claim)
 	return m, err
 }
 
@@ -137,13 +133,9 @@ func (s *PostgresStore) ListToolApprovals(ctx context.Context, owner, workspace,
 	defer rows.Close()
 	items := []domain.ToolApproval{}
 	for rows.Next() {
-		var data []byte
-		var status string
-		if err = rows.Scan(&data, &status); err != nil {
-			return nil, err
-		}
 		var item domain.ToolApproval
-		if err = json.Unmarshal(data, &item); err != nil {
+		var status string
+		if err = rows.Scan(jsonColumn{&item}, &status); err != nil {
 			return nil, err
 		}
 		if item.Status == "pending" || item.Status == "approved" || status == "failed_recoverable" && (item.Status == "claimed" || item.Status == "consumed") {

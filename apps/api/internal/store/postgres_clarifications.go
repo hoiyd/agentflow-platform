@@ -27,15 +27,9 @@ const clarificationColumns = `id,run_id,conversation_id,stage_id,turn_id,tool_ca
 
 func scanClarification(row scanner) (domain.Clarification, error) {
 	var c domain.Clarification
-	var q, a []byte
-	err := row.Scan(&c.ID, &c.RunID, &c.ConversationID, &c.StageID, &c.TurnID, &c.ToolCallID, &c.Version, &c.Status, &q, &a, &c.CreatedAt, &c.ExpiresAt, &c.AnsweredAt, &c.AppliedAt)
-	if err != nil {
-		return c, err
-	}
-	if err = json.Unmarshal(q, &c.Questions); err != nil {
-		return c, err
-	}
-	err = json.Unmarshal(a, &c.Answers)
+	err := row.Scan(&c.ID, &c.RunID, &c.ConversationID, &c.StageID, &c.TurnID, &c.ToolCallID,
+		&c.Version, &c.Status, jsonColumn{&c.Questions}, jsonColumn{&c.Answers},
+		&c.CreatedAt, &c.ExpiresAt, &c.AnsweredAt, &c.AppliedAt)
 	return c, err
 }
 
@@ -95,8 +89,8 @@ func (s *PostgresStore) SuspendClarification(ctx context.Context, input domain.C
 	if count >= 16 {
 		return c, clarification.ErrInvalid
 	}
-	q, _ := json.Marshal(c.Questions)
-	c, err = scanClarificationMutation(tx.QueryRowContext(ctx, `INSERT INTO run_clarifications(id,run_id,conversation_id,stage_id,turn_id,tool_call_id,status,questions,checkpoint) VALUES($1,$2,$3,$4,$5,$6,'pending',$7,$8) RETURNING `+clarificationColumns, NewID("question"), c.RunID, c.ConversationID, c.StageID, c.TurnID, c.ToolCallID, q, checkpoint))
+	c, err = scanClarificationMutation(tx.QueryRowContext(ctx, `INSERT INTO run_clarifications(id,run_id,conversation_id,stage_id,turn_id,tool_call_id,status,questions,checkpoint) VALUES($1,$2,$3,$4,$5,$6,'pending',$7,$8) RETURNING `+clarificationColumns,
+		NewID("question"), c.RunID, c.ConversationID, c.StageID, c.TurnID, c.ToolCallID, jsonColumn{c.Questions}, checkpoint))
 	if err != nil {
 		return c, err
 	}
@@ -179,7 +173,7 @@ func (s *PostgresStore) AnswerClarification(ctx context.Context, owner, workspac
 	if err = clarification.ValidateAnswers(c.Questions, input.Answers); err != nil {
 		return c, err
 	}
-	answers, _ := json.Marshal(input.Answers)
+	answers := jsonColumn{input.Answers}
 	if c.Status == "answered" || c.Status == "applied" {
 		var same bool
 		err = tx.QueryRowContext(ctx, `SELECT answer_key=$2 AND answers=$3::jsonb FROM run_clarifications WHERE id=$1`, id, input.IdempotencyKey, answers).Scan(&same)

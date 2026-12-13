@@ -24,7 +24,7 @@ func (s *PostgresStore) CreateModelRequestRecord(record domain.ModelRequestRecor
 	if err != nil {
 		return domain.ModelRequestRecord{}, err
 	}
-	defer func() { _ = tx.Rollback() }()
+	defer tx.Rollback()
 	if _, err = tx.Exec(`SELECT pg_advisory_xact_lock(hashtext($1))`, record.Envelope.RunID+":"+record.Envelope.ModelCallID); err != nil {
 		return domain.ModelRequestRecord{}, err
 	}
@@ -93,17 +93,14 @@ func (s *PostgresStore) ListModelRequestRecords(runID string) ([]domain.ModelReq
 
 func scanModelRequestRecord(row scanner) (domain.ModelRequestRecord, error) {
 	var record domain.ModelRequestRecord
-	var parameters []byte
-	var sourceTokenBreakdown []byte
-	var mode string
 	err := row.Scan(
 		&record.Envelope.ID, &record.Envelope.RunID, &record.Envelope.ConversationID,
 		&record.Envelope.StageID, &record.Envelope.TurnID, &record.Envelope.ModelCallID,
 		&record.Envelope.Attempt, &record.Envelope.Operation, &record.Envelope.Provider,
 		&record.Envelope.Model, &record.Envelope.ContextManifestID,
 		&record.Envelope.RuntimeSnapshotHash, &record.Envelope.PayloadHash,
-		&record.Envelope.PayloadBytes, &parameters, &sourceTokenBreakdown, &record.Envelope.MessageCount,
-		&record.Envelope.ToolCount, &mode, &record.Capture.Content,
+		&record.Envelope.PayloadBytes, jsonColumn{&record.Envelope.Parameters}, jsonColumn{&record.Envelope.SourceTokenBreakdown},
+		&record.Envelope.MessageCount, &record.Envelope.ToolCount, &record.Capture.Mode, &record.Capture.Content,
 		&record.Capture.ContentHash, &record.Capture.OriginalBytes,
 		&record.Capture.StoredBytes, &record.Capture.Redacted,
 		&record.Capture.RedactionStrategy, &record.Capture.RedactionCount, &record.Capture.Truncated,
@@ -114,13 +111,6 @@ func scanModelRequestRecord(row scanner) (domain.ModelRequestRecord, error) {
 		return domain.ModelRequestRecord{}, ErrNotFound("model request")
 	}
 	if err != nil {
-		return domain.ModelRequestRecord{}, err
-	}
-	record.Capture.Mode = domain.ModelRequestCaptureMode(mode)
-	if err := json.Unmarshal(parameters, &record.Envelope.Parameters); err != nil {
-		return domain.ModelRequestRecord{}, err
-	}
-	if err := json.Unmarshal(sourceTokenBreakdown, &record.Envelope.SourceTokenBreakdown); err != nil {
 		return domain.ModelRequestRecord{}, err
 	}
 	return record, nil

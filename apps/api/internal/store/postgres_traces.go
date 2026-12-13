@@ -140,17 +140,13 @@ func (s *PostgresStore) ListConversationRunEvents(conversationID string) ([]doma
 func scanRunEvent(row scanner) (domain.RunEvent, error) {
 	var item domain.RunEvent
 	var conversationID, stageID, turnID, parentID sql.NullString
-	var eventType string
-	var payload []byte
-	if err := row.Scan(&item.ID, &item.RunID, &conversationID, &stageID, &turnID, &parentID, &eventType,
-		&item.SchemaVersion, &item.Sequence, &payload, &item.Timestamp); err != nil {
+	if err := row.Scan(&item.ID, &item.RunID, &conversationID, &stageID, &turnID, &parentID, &item.Type,
+		&item.SchemaVersion, &item.Sequence, jsonColumn{&item.Payload}, &item.Timestamp); err != nil {
 		return item, err
 	}
 	item.ConversationID, item.StageID = conversationID.String, stageID.String
 	item.TurnID, item.ParentEventID = turnID.String, parentID.String
-	item.Type = domain.RunEventType(eventType)
-	err := json.Unmarshal(payload, &item.Payload)
-	return item, err
+	return item, nil
 }
 
 func (s *PostgresStore) ApplyRunUsage(entry domain.RunUsageEntry) (domain.RunUsageLedger, bool, error) {
@@ -195,14 +191,6 @@ func (s *PostgresStore) ApplyRunUsage(entry domain.RunUsageEntry) (domain.RunUsa
 			return current, false, err
 		}
 	}
-	breakdown, err := json.Marshal(entry.Breakdown)
-	if err != nil {
-		return domain.RunUsageLedger{}, false, err
-	}
-	costDetails, err := json.Marshal(entry.CostDetails)
-	if err != nil {
-		return domain.RunUsageLedger{}, false, err
-	}
 	_, err = tx.Exec(`
 		INSERT INTO run_usage_entries (
 			id, run_id, operation_id, stage_id, turn_id, kind, purpose, model, tool_name,
@@ -212,7 +200,7 @@ func (s *PostgresStore) ApplyRunUsage(entry domain.RunUsageEntry) (domain.RunUsa
 		entry.ID, entry.RunID, entry.OperationID, entry.StageID, entry.TurnID, string(entry.Kind),
 		string(entry.Purpose), entry.Model, entry.ToolName, entry.ModelCalls, entry.ToolCalls,
 		entry.PromptTokens, entry.CompletionTokens, entry.TotalTokens, entry.EstimatedCostMicros,
-		entry.Estimated, entry.Timestamp, breakdown, costDetails)
+		entry.Estimated, entry.Timestamp, jsonColumn{entry.Breakdown}, jsonColumn{entry.CostDetails})
 	if err != nil {
 		return domain.RunUsageLedger{}, false, err
 	}
@@ -251,22 +239,13 @@ func listRunUsageEntries(db rowQueryer, runID string) ([]domain.RunUsageEntry, e
 
 func scanRunUsageEntry(row scanner) (domain.RunUsageEntry, error) {
 	var entry domain.RunUsageEntry
-	var kind, purpose string
-	var breakdown, costDetails []byte
-	if err := row.Scan(
+	err := row.Scan(
 		&entry.ID, &entry.RunID, &entry.OperationID, &entry.StageID, &entry.TurnID,
-		&kind, &purpose, &entry.Model, &entry.ToolName, &entry.ModelCalls, &entry.ToolCalls,
+		&entry.Kind, &entry.Purpose, &entry.Model, &entry.ToolName, &entry.ModelCalls, &entry.ToolCalls,
 		&entry.PromptTokens, &entry.CompletionTokens, &entry.TotalTokens,
-		&entry.EstimatedCostMicros, &entry.Estimated, &entry.Timestamp, &breakdown, &costDetails,
-	); err != nil {
-		return entry, err
-	}
-	entry.Kind = domain.RunUsageEntryKind(kind)
-	entry.Purpose = domain.RunUsagePurpose(purpose)
-	if err := json.Unmarshal(breakdown, &entry.Breakdown); err != nil {
-		return entry, err
-	}
-	err := json.Unmarshal(costDetails, &entry.CostDetails)
+		&entry.EstimatedCostMicros, &entry.Estimated, &entry.Timestamp,
+		jsonColumn{&entry.Breakdown}, jsonColumn{&entry.CostDetails},
+	)
 	return entry, err
 }
 
@@ -354,14 +333,10 @@ func (s *PostgresStore) scanStepQuery(query string, args ...any) (domain.Collabo
 
 func scanStep(row scanner) (domain.CollaborationStep, error) {
 	var step domain.CollaborationStep
-	var status string
 	var agentID sql.NullString
-	if err := row.Scan(&step.ID, &step.RunID, &step.ConversationID, &step.Role, &agentID, &status, &step.Iteration, &step.Input, &step.Output, &step.Error, &step.CreatedAt, &step.UpdatedAt); err != nil {
+	if err := row.Scan(&step.ID, &step.RunID, &step.ConversationID, &step.Role, &agentID, &step.Status, &step.Iteration, &step.Input, &step.Output, &step.Error, &step.CreatedAt, &step.UpdatedAt); err != nil {
 		return domain.CollaborationStep{}, err
 	}
-	if agentID.Valid {
-		step.AgentID = agentID.String
-	}
-	step.Status = domain.CollaborationStepStatus(status)
+	step.AgentID = agentID.String
 	return step, nil
 }

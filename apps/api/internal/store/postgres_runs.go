@@ -192,12 +192,7 @@ func (s *PostgresStore) AppendVerificationRecord(record domain.VerificationRecor
 	if err != nil {
 		return err
 	}
-	defer func() { _ = tx.Rollback() }()
-
-	artifactIDs, err := json.Marshal(record.Evidence.ArtifactIDs)
-	if err != nil {
-		return err
-	}
+	defer tx.Rollback()
 	detailsValue := record.Evidence.Details
 	if detailsValue == nil {
 		detailsValue = map[string]any{}
@@ -218,7 +213,7 @@ func (s *PostgresStore) AppendVerificationRecord(record domain.VerificationRecor
 		string(record.Evidence.VerifierType), record.Evidence.VerifierVersion, record.Evidence.Attempt,
 		record.Evidence.SubjectHash, record.Evidence.SnapshotHash, string(record.Evidence.Status),
 		record.Evidence.StartedAt, record.Evidence.CompletedAt, record.Evidence.DurationMS,
-		record.Evidence.ExitCode, record.Evidence.Summary, details, artifactIDs, record.Evidence.SupersedesEvidenceID)
+		record.Evidence.ExitCode, record.Evidence.Summary, details, jsonColumn{record.Evidence.ArtifactIDs}, record.Evidence.SupersedesEvidenceID)
 	if err != nil {
 		return err
 	}
@@ -315,9 +310,8 @@ func (s *PostgresStore) scanRunQuery(query string, args ...any) (domain.Run, err
 func scanRun(row scanner) (domain.Run, error) {
 	var run domain.Run
 	var message sql.NullString
-	var snapshot, contract []byte
 	if err := row.Scan(&run.ID, &run.WorkspaceID, &run.AgentID, &run.ConversationID, &run.Status, &message,
-		&snapshot, &contract, &run.VerificationStatus, &run.StartedAt, &run.ExecutionStartedAt,
+		jsonColumn{&run.RuntimeSnapshot}, jsonColumn{&run.CompletionContract}, &run.VerificationStatus, &run.StartedAt, &run.ExecutionStartedAt,
 		&run.ActiveRuntimeMS, &run.HeartbeatAt, &run.CompletedAt, &run.CreatedAt, &run.UpdatedAt); err != nil {
 		return domain.Run{}, err
 	}
@@ -325,52 +319,20 @@ func scanRun(row scanner) (domain.Run, error) {
 	if run.VerificationStatus == "" {
 		run.VerificationStatus = domain.VerificationNotRequired
 	}
-	if len(contract) > 0 {
-		if err := json.Unmarshal(contract, &run.CompletionContract); err != nil {
-			return domain.Run{}, err
-		}
-	}
-	if len(snapshot) > 0 {
-		if err := json.Unmarshal(snapshot, &run.RuntimeSnapshot); err != nil {
-			return domain.Run{}, err
-		}
-	}
 	return run, nil
 }
 
 func scanVerificationEvidence(row scanner) (domain.VerificationEvidence, error) {
 	var item domain.VerificationEvidence
-	var verifierType string
-	var status string
-	var details []byte
-	var artifactIDs []byte
-	var exitCode sql.NullInt64
 	if err := row.Scan(&item.ID, &item.RunID, &item.StageID, &item.ContractID,
-		&item.ContractVersion, &item.VerifierID, &verifierType, &item.VerifierVersion,
-		&item.Attempt, &item.SubjectHash, &item.SnapshotHash, &status, &item.StartedAt,
-		&item.CompletedAt, &item.DurationMS, &exitCode, &item.Summary, &details, &artifactIDs,
-		&item.SupersedesEvidenceID); err != nil {
+		&item.ContractVersion, &item.VerifierID, &item.VerifierType, &item.VerifierVersion,
+		&item.Attempt, &item.SubjectHash, &item.SnapshotHash, &item.Status, &item.StartedAt,
+		&item.CompletedAt, &item.DurationMS, &item.ExitCode, &item.Summary,
+		jsonColumn{&item.Details}, jsonColumn{&item.ArtifactIDs}, &item.SupersedesEvidenceID); err != nil {
 		return domain.VerificationEvidence{}, err
-	}
-	item.VerifierType = domain.VerifierType(verifierType)
-	item.Status = domain.VerificationStatus(status)
-	if exitCode.Valid {
-		value := int(exitCode.Int64)
-		item.ExitCode = &value
-	}
-	item.Details = map[string]any{}
-	if len(details) > 0 {
-		if err := json.Unmarshal(details, &item.Details); err != nil {
-			return domain.VerificationEvidence{}, err
-		}
 	}
 	if item.Details == nil {
 		item.Details = map[string]any{}
-	}
-	if len(artifactIDs) > 0 {
-		if err := json.Unmarshal(artifactIDs, &item.ArtifactIDs); err != nil {
-			return domain.VerificationEvidence{}, err
-		}
 	}
 	return item, nil
 }

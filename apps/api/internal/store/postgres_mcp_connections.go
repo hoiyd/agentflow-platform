@@ -13,18 +13,12 @@ const mcpConnectionColumns = `id::text,workspace_id::text,name,url,auth_mode,ena
 
 func scanMCPConnection(row scanner) (domain.MCPConnection, error) {
 	var c domain.MCPConnection
-	var selected, discovery []byte
-	err := row.Scan(&c.ID, &c.WorkspaceID, &c.Name, &c.URL, &c.AuthMode, &c.Enabled, &selected, &c.Revision, &c.Status, &c.CredentialCiphertext, &discovery, &c.CreatedAt, &c.UpdatedAt)
+	err := row.Scan(&c.ID, &c.WorkspaceID, &c.Name, &c.URL, &c.AuthMode, &c.Enabled,
+		jsonColumn{&c.ReadOnlyTools}, &c.Revision, &c.Status, &c.CredentialCiphertext,
+		jsonColumn{&c.Discovery}, &c.CreatedAt, &c.UpdatedAt)
 	if errors.Is(err, sql.ErrNoRows) {
 		return c, ErrNotFound("MCP connection")
 	}
-	if err != nil {
-		return c, err
-	}
-	if err = json.Unmarshal(selected, &c.ReadOnlyTools); err != nil {
-		return c, err
-	}
-	err = json.Unmarshal(discovery, &c.Discovery)
 	return c, err
 }
 

@@ -2,7 +2,6 @@ package store
 
 import (
 	"database/sql"
-	"encoding/json"
 	"errors"
 	"strings"
 	"time"
@@ -11,10 +10,10 @@ import (
 )
 
 func (s *PostgresStore) GetTaskState(conversationID string) (domain.TaskState, bool, error) {
-	var stateJSON []byte
+	var state domain.TaskState
 	err := s.db.QueryRow(`
 		SELECT state FROM task_state_revisions
-		WHERE conversation_id = $1 ORDER BY version DESC LIMIT 1`, conversationID).Scan(&stateJSON)
+		WHERE conversation_id = $1 ORDER BY version DESC LIMIT 1`, conversationID).Scan(jsonColumn{&state})
 	if errors.Is(err, sql.ErrNoRows) {
 		if _, ok, conversationErr := s.GetConversation(conversationID); conversationErr != nil {
 			return domain.TaskState{}, false, conversationErr
@@ -24,10 +23,6 @@ func (s *PostgresStore) GetTaskState(conversationID string) (domain.TaskState, b
 		return domain.TaskState{}, false, nil
 	}
 	if err != nil {
-		return domain.TaskState{}, false, err
-	}
-	var state domain.TaskState
-	if err := json.Unmarshal(stateJSON, &state); err != nil {
 		return domain.TaskState{}, false, err
 	}
 	return state, true, nil
@@ -75,15 +70,9 @@ func (s *PostgresStore) ApplyTaskStatePatch(conversationID string, patch domain.
 		return domain.TaskStateRevision{}, err
 	}
 	current := domain.EmptyTaskState(workspaceID, conversationID)
-	var stateJSON []byte
-	err = tx.QueryRow(`SELECT state FROM task_state_revisions WHERE conversation_id = $1 ORDER BY version DESC LIMIT 1`, conversationID).Scan(&stateJSON)
+	err = tx.QueryRow(`SELECT state FROM task_state_revisions WHERE conversation_id = $1 ORDER BY version DESC LIMIT 1`, conversationID).Scan(jsonColumn{&current})
 	if err != nil && !errors.Is(err, sql.ErrNoRows) {
 		return domain.TaskStateRevision{}, err
-	}
-	if err == nil {
-		if err := json.Unmarshal(stateJSON, &current); err != nil {
-			return domain.TaskStateRevision{}, err
-		}
 	}
 	if patch.ExpectedVersion != current.Version {
 		return domain.TaskStateRevision{}, &TaskStateVersionConflict{Expected: patch.ExpectedVersion, Actual: current.Version}
@@ -94,18 +83,6 @@ func (s *PostgresStore) ApplyTaskStatePatch(conversationID string, patch domain.
 		return domain.TaskStateRevision{}, ClassifyTaskStateValidation(err)
 	}
 	source = NormalizeTaskStateSource(source)
-	patchJSON, err := json.Marshal(patch)
-	if err != nil {
-		return domain.TaskStateRevision{}, err
-	}
-	stateJSON, err = json.Marshal(next)
-	if err != nil {
-		return domain.TaskStateRevision{}, err
-	}
-	sourceJSON, err := json.Marshal(source)
-	if err != nil {
-		return domain.TaskStateRevision{}, err
-	}
 	revision := domain.TaskStateRevision{
 		ID: NewID("tsr"), WorkspaceID: NormalizeWorkspaceID(workspaceID), ConversationID: conversationID,
 		Version: next.Version, PreviousVersion: current.Version, Patch: patch, State: next,
@@ -116,7 +93,7 @@ func (s *PostgresStore) ApplyTaskStatePatch(conversationID string, patch domain.
 			(id, workspace_id, conversation_id, version, previous_version, patch, state, source, created_at)
 		VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9)`,
 		revision.ID, revision.WorkspaceID, revision.ConversationID, revision.Version,
-		revision.PreviousVersion, patchJSON, stateJSON, sourceJSON, revision.CreatedAt); err != nil {
+		revision.PreviousVersion, jsonColumn{patch}, jsonColumn{next}, jsonColumn{source}, revision.CreatedAt); err != nil {
 		return domain.TaskStateRevision{}, err
 	}
 	if err := tx.Commit(); err != nil {
@@ -127,20 +104,11 @@ func (s *PostgresStore) ApplyTaskStatePatch(conversationID string, patch domain.
 
 func scanTaskStateRevision(row scanner) (domain.TaskStateRevision, error) {
 	var revision domain.TaskStateRevision
-	var patchJSON, stateJSON, sourceJSON []byte
 	if err := row.Scan(
 		&revision.ID, &revision.WorkspaceID, &revision.ConversationID, &revision.Version,
-		&revision.PreviousVersion, &patchJSON, &stateJSON, &sourceJSON, &revision.CreatedAt,
+		&revision.PreviousVersion, jsonColumn{&revision.Patch}, jsonColumn{&revision.State},
+		jsonColumn{&revision.Source}, &revision.CreatedAt,
 	); err != nil {
-		return domain.TaskStateRevision{}, err
-	}
-	if err := json.Unmarshal(patchJSON, &revision.Patch); err != nil {
-		return domain.TaskStateRevision{}, err
-	}
-	if err := json.Unmarshal(stateJSON, &revision.State); err != nil {
-		return domain.TaskStateRevision{}, err
-	}
-	if err := json.Unmarshal(sourceJSON, &revision.Source); err != nil {
 		return domain.TaskStateRevision{}, err
 	}
 	return revision, nil

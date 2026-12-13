@@ -3,7 +3,10 @@ package store
 import (
 	"context"
 	"database/sql"
+	"database/sql/driver"
+	"encoding/json"
 	"errors"
+	"fmt"
 	"strconv"
 	"strings"
 	"time"
@@ -64,6 +67,26 @@ func (s *PostgresStore) Close() error {
 
 type scanner interface {
 	Scan(dest ...any) error
+}
+
+// SQL NULL leaves the destination untouched; JSON null is decoded normally.
+type jsonColumn struct{ value any }
+
+func (c jsonColumn) Scan(src any) error {
+	switch data := src.(type) {
+	case nil:
+		return nil
+	case []byte:
+		return json.Unmarshal(data, c.value)
+	case string:
+		return json.Unmarshal([]byte(data), c.value)
+	default:
+		return fmt.Errorf("unexpected JSON column type %T", src)
+	}
+}
+
+func (c jsonColumn) Value() (driver.Value, error) {
+	return json.Marshal(c.value)
 }
 
 func optionalRow[T any](item T, err error) (T, bool, error) {

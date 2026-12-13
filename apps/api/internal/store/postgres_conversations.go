@@ -2,8 +2,6 @@ package store
 
 import (
 	"context"
-	"database/sql"
-	"encoding/json"
 	"errors"
 	"time"
 
@@ -95,15 +93,16 @@ func (s *PostgresStore) ListMessagesInWorkspace(workspaceID string, conversation
 
 func scanMessage(row scanner) (domain.Message, error) {
 	var item domain.Message
-	var citationsJSON, webCitationsJSON []byte
-	if err := row.Scan(&item.ID, &item.WorkspaceID, &item.ConversationID, &item.Role, &item.Content, &citationsJSON, &webCitationsJSON, &item.CreatedAt); err != nil {
-		return domain.Message{}, err
-	}
-	if err := json.Unmarshal(citationsJSON, &item.Citations); err != nil {
-		return domain.Message{}, err
-	}
-	err := json.Unmarshal(webCitationsJSON, &item.WebCitations)
+	err := row.Scan(&item.ID, &item.WorkspaceID, &item.ConversationID, &item.Role, &item.Content,
+		jsonColumn{&item.Citations}, jsonColumn{&item.WebCitations}, &item.CreatedAt)
 	return item, err
+}
+
+func citationArray[T any](items []T) jsonColumn {
+	if items == nil {
+		items = []T{}
+	}
+	return jsonColumn{items}
 }
 
 func (s *PostgresStore) AddMessage(conversationID string, role string, content string) (domain.Message, error) {
@@ -133,21 +132,6 @@ func (s *PostgresStore) AddMessageWithSources(conversationID string, role string
 		WebCitations:   CloneWebCitations(webCitations),
 		CreatedAt:      now,
 	}
-	citationsJSON := []byte("[]")
-	if len(message.Citations) > 0 {
-		var err error
-		citationsJSON, err = json.Marshal(message.Citations)
-		if err != nil {
-			return domain.Message{}, err
-		}
-	}
-	webCitationsJSON := []byte("[]")
-	if len(message.WebCitations) > 0 {
-		webCitationsJSON, err = json.Marshal(message.WebCitations)
-		if err != nil {
-			return domain.Message{}, err
-		}
-	}
 	tx, err := s.db.Begin()
 	if err != nil {
 		return domain.Message{}, err
@@ -157,7 +141,8 @@ func (s *PostgresStore) AddMessageWithSources(conversationID string, role string
 	if _, err := tx.Exec(`
 		INSERT INTO messages (id, workspace_id, conversation_id, role, content, citations, web_citations, created_at)
 		VALUES ($1, $2, $3, $4, $5, $6, $7, $8)`,
-		message.ID, message.WorkspaceID, message.ConversationID, message.Role, message.Content, citationsJSON, webCitationsJSON, message.CreatedAt); err != nil {
+		message.ID, message.WorkspaceID, message.ConversationID, message.Role, message.Content,
+		citationArray(message.Citations), citationArray(message.WebCitations), message.CreatedAt); err != nil {
 		return domain.Message{}, err
 	}
 	if _, err := tx.Exec(`UPDATE conversations SET updated_at = $1 WHERE id = $2`, now, conversationID); err != nil {
@@ -196,14 +181,6 @@ func (s *PostgresStore) CommitContextCompaction(compaction domain.ContextCompact
 	if err != nil {
 		return domain.ContextCompaction{}, domain.RunEvent{}, err
 	}
-	sourceMessageIDs, err := json.Marshal(compaction.SourceMessageIDs)
-	if err != nil {
-		return domain.ContextCompaction{}, domain.RunEvent{}, err
-	}
-	sourceEventIDs, err := json.Marshal(compaction.SourceEventIDs)
-	if err != nil {
-		return domain.ContextCompaction{}, domain.RunEvent{}, err
-	}
 	tx, err := s.db.Begin()
 	if err != nil {
 		return domain.ContextCompaction{}, domain.RunEvent{}, err
@@ -224,7 +201,7 @@ func (s *PostgresStore) CommitContextCompaction(compaction domain.ContextCompact
 		ON CONFLICT (conversation_id, source_hash) DO NOTHING`,
 		compaction.ID, compaction.ConversationID, compaction.RunID, compaction.Trigger,
 		compaction.Status, compaction.Generation, compaction.PreviousCompactionID,
-		compaction.ReplacementSummaryID, compaction.Summary, sourceMessageIDs, sourceEventIDs,
+		compaction.ReplacementSummaryID, compaction.Summary, jsonColumn{compaction.SourceMessageIDs}, jsonColumn{compaction.SourceEventIDs},
 		compaction.ShadowedMessageRange.FirstMessageID, compaction.ShadowedMessageRange.LastMessageID,
 		compaction.ShadowedMessageRange.MessageCount, compaction.SourceHash, compaction.BeforeTokens,
 		compaction.AfterTokens, compaction.TargetSummaryTokens, compaction.ReductionRatio,
@@ -259,15 +236,7 @@ func (s *PostgresStore) GetLatestContextCompaction(conversationID string) (domai
 	row := s.db.QueryRow(contextCompactionSelect+`
 		WHERE conversation_id = $1 AND status = 'completed'
 		ORDER BY generation DESC, created_at DESC, id DESC LIMIT 1`, conversationID)
-	item, err := scanContextCompaction(row)
-	if errors.Is(err, sql.ErrNoRows) {
-		return domain.ContextCompaction{}, false, nil
-	}
-	return item, err == nil, err
-}
-
-type contextCompactionScanner interface {
-	Scan(...any) error
+	return optionalRow(scanContextCompaction(row))
 }
 
 const contextCompactionSelect = `
@@ -279,23 +248,16 @@ const contextCompactionSelect = `
 		summary_model, algorithm_version, surface_replaced_at, created_at
 	FROM context_compactions`
 
-func scanContextCompaction(row contextCompactionScanner) (domain.ContextCompaction, error) {
+func scanContextCompaction(row scanner) (domain.ContextCompaction, error) {
 	var item domain.ContextCompaction
-	var sourceMessageIDs, sourceEventIDs []byte
 	err := row.Scan(&item.ID, &item.ConversationID, &item.RunID, &item.Trigger, &item.Status,
 		&item.Generation, &item.PreviousCompactionID, &item.ReplacementSummaryID, &item.Summary,
-		&sourceMessageIDs, &sourceEventIDs, &item.ShadowedMessageRange.FirstMessageID,
+		jsonColumn{&item.SourceMessageIDs}, jsonColumn{&item.SourceEventIDs}, &item.ShadowedMessageRange.FirstMessageID,
 		&item.ShadowedMessageRange.LastMessageID, &item.ShadowedMessageRange.MessageCount,
 		&item.SourceHash, &item.BeforeTokens, &item.AfterTokens, &item.TargetSummaryTokens,
 		&item.ReductionRatio, &item.ConsecutiveLowYield, &item.SummaryModel,
 		&item.AlgorithmVersion, &item.SurfaceReplacedAt, &item.CreatedAt)
 	if err != nil {
-		return domain.ContextCompaction{}, err
-	}
-	if err := json.Unmarshal(sourceMessageIDs, &item.SourceMessageIDs); err != nil {
-		return domain.ContextCompaction{}, err
-	}
-	if err := json.Unmarshal(sourceEventIDs, &item.SourceEventIDs); err != nil {
 		return domain.ContextCompaction{}, err
 	}
 	return item, nil
