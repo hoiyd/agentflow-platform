@@ -67,14 +67,7 @@ type Summary struct {
 	PrefixSetHash         string         `json:"prefix_set_hash"`
 }
 
-type Comparison struct {
-	Mode             string             `json:"mode"`
-	Comparable       bool               `json:"comparable"`
-	ChangedVariables []string           `json:"changed_variables"`
-	Reasons          []string           `json:"reasons"`
-	Regressions      []string           `json:"regressions"`
-	Deltas           map[string]float64 `json:"deltas"`
-}
+type Comparison = evalreport.Comparison
 
 type Report struct {
 	evalreport.Identity

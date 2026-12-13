@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"agentflow-platform/apps/api/internal/contextassembly"
+	"agentflow-platform/apps/api/internal/contextbudget"
 	"agentflow-platform/apps/api/internal/domain"
 )
 
@@ -166,18 +167,8 @@ func limitSummary(summary string, maxTokens int) string {
 	if maxTokens <= 0 || contextassembly.EstimateTokens(summary) <= maxTokens {
 		return summary
 	}
-	runes := []rune(summary)
-	low, high := 0, len(runes)
-	marker := "\n\n[summary truncated to configured token budget]"
-	for low < high {
-		mid := (low + high + 1) / 2
-		if contextassembly.EstimateTokens(string(runes[:mid])+marker) <= maxTokens {
-			low = mid
-		} else {
-			high = mid - 1
-		}
-	}
-	return strings.TrimSpace(string(runes[:low])) + marker
+	const marker = "\n\n[summary truncated to configured token budget]"
+	return strings.TrimSpace(contextbudget.Prefix(summary, marker, maxTokens)) + marker
 }
 
 func sourceHash(messages []domain.Message, sourceIDs []string) string {

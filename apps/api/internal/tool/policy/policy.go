@@ -1,7 +1,9 @@
 package policy
 
 import (
+	"cmp"
 	"fmt"
+	"slices"
 	"sort"
 	"strings"
 
@@ -170,30 +172,13 @@ func DefaultPolicy() Policy {
 }
 
 func NormalizeCapability(capability Capability) Capability {
-	if capability.Source == "" {
-		capability.Source = SourceLocal
-	}
-	if capability.Scope.Network.Mode == "" {
-		capability.Scope.Network.Mode = NetworkNone
-	}
-	if capability.SideEffect == "" {
-		capability.SideEffect = SideEffectNone
-	}
-	if capability.Rate == "" {
-		capability.Rate = RateBounded
-	}
-	if capability.Reversibility == "" {
-		capability.Reversibility = Reversible
-	}
-	if capability.Visibility == "" {
-		capability.Visibility = VisibilityRun
-	}
-	if capability.Approval == "" {
-		capability.Approval = ApprovalNone
-	}
-	if capability.Audit == "" {
-		capability.Audit = AuditBasic
-	}
+	capability.Source = cmp.Or(capability.Source, SourceLocal)
+	capability.SideEffect = cmp.Or(capability.SideEffect, SideEffectNone)
+	capability.Rate = cmp.Or(capability.Rate, RateBounded)
+	capability.Reversibility = cmp.Or(capability.Reversibility, Reversible)
+	capability.Visibility = cmp.Or(capability.Visibility, VisibilityRun)
+	capability.Approval = cmp.Or(capability.Approval, ApprovalNone)
+	capability.Audit = cmp.Or(capability.Audit, AuditBasic)
 	capability.Scope = NormalizeScope(capability.Scope)
 	return capability
 }
@@ -213,23 +198,16 @@ func NormalizeScope(scope Scope) Scope {
 		}
 		return left.Access < right.Access
 	})
-	scope.Resources = deduplicateResources(resources)
+	scope.Resources = slices.Compact(resources)
 	scope.Network.Targets = normalizeStrings(scope.Network.Targets)
 	scope.Credentials = normalizeStrings(scope.Credentials)
-	if scope.Network.Mode == "" {
-		scope.Network.Mode = NetworkNone
-	}
+	scope.Network.Mode = cmp.Or(scope.Network.Mode, NetworkNone)
 	return scope
 }
 
 func NormalizePolicy(policy Policy) Policy {
-	policy.Version = strings.TrimSpace(policy.Version)
-	if policy.Version == "" {
-		policy.Version = CurrentVersion
-	}
-	if policy.DefaultAction == "" {
-		policy.DefaultAction = ActionDeny
-	}
+	policy.Version = cmp.Or(strings.TrimSpace(policy.Version), CurrentVersion)
+	policy.DefaultAction = cmp.Or(policy.DefaultAction, ActionDeny)
 	policy.Rules = append([]Rule(nil), policy.Rules...)
 	for index := range policy.Rules {
 		policy.Rules[index].ID = strings.TrimSpace(policy.Rules[index].ID)
@@ -436,27 +414,7 @@ func normalizeStrings(values []string) []string {
 		}
 	}
 	sort.Strings(result)
-	return deduplicateStrings(result)
-}
-
-func deduplicateStrings(values []string) []string {
-	result := values[:0]
-	for _, value := range values {
-		if len(result) == 0 || result[len(result)-1] != value {
-			result = append(result, value)
-		}
-	}
-	return result
-}
-
-func deduplicateResources(values []ResourceScope) []ResourceScope {
-	result := values[:0]
-	for _, value := range values {
-		if len(result) == 0 || result[len(result)-1] != value {
-			result = append(result, value)
-		}
-	}
-	return result
+	return slices.Compact(result)
 }
 
 func containsStrings(maximum, requested []string) bool {
@@ -477,10 +435,5 @@ func validAction(action Action) bool {
 }
 
 func oneOf[T comparable](value T, allowed ...T) bool {
-	for _, candidate := range allowed {
-		if value == candidate {
-			return true
-		}
-	}
-	return false
+	return slices.Contains(allowed, value)
 }

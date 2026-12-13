@@ -92,3 +92,21 @@ func TestRecoverableStateIgnoresRecoveryStepForNextIteration(t *testing.T) {
 		t.Fatalf("expected recovered state to include completed step output, got %q", state.State)
 	}
 }
+
+func TestAutonomousResumePreservesDistinctHistoryRules(t *testing.T) {
+	steps := []domain.CollaborationStep{
+		{Role: "act", Status: domain.CollaborationStepCompleted, Iteration: 1, Output: "saved action"},
+		{Role: "review", Status: domain.CollaborationStepFailed, Iteration: 2, Output: "partial review"},
+		{Role: "recovery", Status: domain.CollaborationStepCompleted, Iteration: 5, Output: "old note"},
+	}
+	human := rebuildAutonomousState(steps, domain.CollaborationStep{Role: "human_input", Iteration: 2, Output: " answer "})
+	if human.NextIter != 6 || human.LastAct != "saved action" || human.LastReview != "partial review" ||
+		human.OutputChars != len(" answer saved actionpartial reviewold note") || human.State != "Human input received:\nanswer\n\nreview output:\npartial review" {
+		t.Fatalf("clarification continuation changed: %+v", human)
+	}
+	crash := rebuildRecoverableAutonomousState(steps, domain.CollaborationStep{Role: "recovery", Iteration: 6, Output: " note "})
+	if crash.NextIter != 2 || crash.LastAct != "saved action" || crash.LastReview != "" ||
+		crash.OutputChars != len(" note saved action") || crash.State != "Recoverable run resumed from saved steps.\n\nRecovery note:\nnote\n\nPrevious act output:\nsaved action" {
+		t.Fatalf("crash continuation changed: %+v", crash)
+	}
+}

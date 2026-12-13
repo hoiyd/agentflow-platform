@@ -48,10 +48,7 @@ func (s *PostgresStore) CreateMemoryCandidate(candidate domain.MemoryCandidate) 
 	if rows == 1 {
 		return candidate, true, tx.Commit()
 	}
-	existing, err := scanMemoryCandidate(tx.QueryRow(`
-		SELECT id,conversation_id,run_id,source_message_id,source_role,kind,content,status,
-			extraction_reason,policy_reason,confidence,created_at,workspace_id
-		FROM memory_candidates WHERE id=$1`, candidate.ID))
+	existing, err := scanMemoryCandidate(tx.QueryRow(memoryCandidateSelect+` WHERE id=$1`, candidate.ID))
 	if err != nil {
 		return domain.MemoryCandidate{}, false, err
 	}
@@ -62,19 +59,14 @@ func (s *PostgresStore) CreateMemoryCandidate(candidate domain.MemoryCandidate) 
 }
 
 func (s *PostgresStore) ListMemoryCandidates(conversationID string) ([]domain.MemoryCandidate, error) {
-	query := `SELECT id,conversation_id,run_id,source_message_id,source_role,kind,content,status,
-		extraction_reason,policy_reason,confidence,created_at,workspace_id FROM memory_candidates`
+	query := memoryCandidateSelect
 	args := []any{}
 	if strings.TrimSpace(conversationID) != "" {
 		query += " WHERE conversation_id=$1"
 		args = append(args, conversationID)
 	}
 	query += " ORDER BY created_at,id"
-	rows, err := s.db.Query(query, args...)
-	if err != nil {
-		return nil, err
-	}
-	return collectRows(rows, scanMemoryCandidate)
+	return queryRows(s.db, scanMemoryCandidate, query, args...)
 }
 
 func (s *PostgresStore) CreateMemory(memory domain.Memory, embedding domain.MemoryEmbedding) (domain.Memory, error) {
@@ -144,7 +136,7 @@ func (s *PostgresStore) createMemory(memory domain.Memory, embedding domain.Memo
 			return domain.Memory{}, ErrMemoryConflict
 		}
 	}
-	existing, err := scanMemory(tx.QueryRow(`SELECT `+memoryColumns+` FROM memories WHERE id=$1`, memory.ID))
+	existing, err := scanMemory(tx.QueryRow(`SELECT `+memoryColumns+` FROM memories m WHERE id=$1`, memory.ID))
 	if err == nil {
 		if !SameMemoryCreate(existing, memory) {
 			return domain.Memory{}, ErrMemoryConflict
@@ -156,7 +148,7 @@ func (s *PostgresStore) createMemory(memory domain.Memory, embedding domain.Memo
 	}
 
 	if curated {
-		existing, err = scanMemory(tx.QueryRow(`SELECT `+memoryColumns+` FROM memories
+		existing, err = scanMemory(tx.QueryRow(`SELECT `+memoryColumns+` FROM memories m
 			WHERE workspace_id=$1 AND user_id IS NOT DISTINCT FROM $2 AND project_id IS NOT DISTINCT FROM $3
 			  AND kind=$4 AND content COLLATE "C"=$5 AND deleted_at IS NULL
 			ORDER BY created_at,id LIMIT 1`, memory.WorkspaceID, nullString(memory.UserID), nullString(memory.ProjectID), memory.Kind, memory.Content))
@@ -196,26 +188,18 @@ func (s *PostgresStore) SearchMemories(search domain.MemorySearch) ([]domain.Ret
 		limit = 20
 	}
 
-	args := []any{vectorLiteral(search.Embedding), limit}
-	conditions := []string{"m.deleted_at IS NULL"}
-	args = append(args, search.WorkspaceID)
-	conditions = append(conditions, fmt.Sprintf("m.workspace_id = $%d", len(args)))
-	if strings.TrimSpace(search.UserID) != "" {
-		args = append(args, search.UserID)
-		conditions = append(conditions, fmt.Sprintf("m.user_id = $%d", len(args)))
+	args := []any{vectorLiteral(search.Embedding), limit, search.WorkspaceID}
+	conditions := []string{"m.deleted_at IS NULL", "m.workspace_id = $3"}
+	filter := func(column, value string) {
+		if strings.TrimSpace(value) != "" {
+			args = append(args, value)
+			conditions = append(conditions, fmt.Sprintf("%s = $%d", column, len(args)))
+		}
 	}
-	if strings.TrimSpace(search.ProjectID) != "" {
-		args = append(args, search.ProjectID)
-		conditions = append(conditions, fmt.Sprintf("m.project_id = $%d", len(args)))
-	}
-	if strings.TrimSpace(search.EmbeddingProvider) != "" {
-		args = append(args, search.EmbeddingProvider)
-		conditions = append(conditions, fmt.Sprintf("e.provider = $%d", len(args)))
-	}
-	if strings.TrimSpace(search.EmbeddingModel) != "" {
-		args = append(args, search.EmbeddingModel)
-		conditions = append(conditions, fmt.Sprintf("e.model = $%d", len(args)))
-	}
+	filter("m.user_id", search.UserID)
+	filter("m.project_id", search.ProjectID)
+	filter("e.provider", search.EmbeddingProvider)
+	filter("e.model", search.EmbeddingModel)
 	if search.MinSimilarity > 0 {
 		args = append(args, 1-search.MinSimilarity)
 		conditions = append(conditions, fmt.Sprintf("(e.embedding <=> $1::vector) <= $%d", len(args)))
@@ -228,148 +212,58 @@ func (s *PostgresStore) SearchMemories(search domain.MemorySearch) ([]domain.Ret
 		args = append(args, key, value)
 		conditions = append(conditions, fmt.Sprintf("m.metadata ->> $%d = $%d", len(args)-1, len(args)))
 	}
-	where := ""
-	if len(conditions) > 0 {
-		where = "WHERE " + strings.Join(conditions, " AND ")
-	}
 
 	query := `
 		SELECT
-			m.id, m.workspace_id, m.user_id, m.project_id, m.conversation_id, m.run_id, m.source_message_id, m.kind, m.content, m.metadata, m.created_at, m.updated_at, m.version, m.deleted_at,
+			` + memoryColumns + `,
 			1 - (e.embedding <=> $1::vector) AS similarity,
 			0.05 / (1 + GREATEST(EXTRACT(EPOCH FROM (now() - m.created_at)) / 86400, 0) / 30) AS recency_boost,
 			(1 - (e.embedding <=> $1::vector)) + (0.05 / (1 + GREATEST(EXTRACT(EPOCH FROM (now() - m.created_at)) / 86400, 0) / 30)) AS score
 		FROM memories m
 		JOIN memory_embeddings e ON e.memory_id = m.id
-		` + where + `
+		WHERE ` + strings.Join(conditions, " AND ") + `
 		ORDER BY score DESC
 		LIMIT $2`
-	rows, err := s.db.Query(query, args...)
-	if err != nil {
-		return nil, err
-	}
-	return collectRows(rows, scanRetrievedMemory)
+	return queryRows(s.db, scanRetrievedMemory, query, args...)
 }
 
 func scanRetrievedMemory(row scanner) (domain.RetrievedMemory, error) {
 	var item domain.RetrievedMemory
-	var metadataJSON []byte
-	var workspaceID sql.NullString
-	var userID sql.NullString
-	var projectID sql.NullString
-	var conversationID sql.NullString
-	var runID sql.NullString
-	var sourceMessageID sql.NullString
-	if err := row.Scan(
-		&item.Memory.ID,
-		&workspaceID,
-		&userID,
-		&projectID,
-		&conversationID,
-		&runID,
-		&sourceMessageID,
-		&item.Memory.Kind,
-		&item.Memory.Content,
-		&metadataJSON,
-		&item.Memory.CreatedAt,
-		&item.Memory.UpdatedAt,
-		&item.Memory.Version,
-		&item.Memory.DeletedAt,
-		&item.Similarity,
-		&item.RecencyBoost,
-		&item.Score,
-	); err != nil {
+	memory, err := scanMemory(row, &item.Similarity, &item.RecencyBoost, &item.Score)
+	if err != nil {
 		return domain.RetrievedMemory{}, err
 	}
-	if workspaceID.Valid {
-		item.Memory.WorkspaceID = workspaceID.String
-	}
-	if userID.Valid {
-		item.Memory.UserID = userID.String
-	}
-	if projectID.Valid {
-		item.Memory.ProjectID = projectID.String
-	}
-	if conversationID.Valid {
-		item.Memory.ConversationID = conversationID.String
-	}
-	if runID.Valid {
-		item.Memory.RunID = runID.String
-	}
-	if sourceMessageID.Valid {
-		item.Memory.SourceMessageID = sourceMessageID.String
-	}
-	if len(metadataJSON) > 0 {
-		if err := json.Unmarshal(metadataJSON, &item.Memory.Metadata); err != nil {
-			return domain.RetrievedMemory{}, err
-		}
-	}
-	if item.Memory.Metadata == nil {
-		item.Memory.Metadata = map[string]any{}
-	}
+	item.Memory = memory
 	return item, nil
 }
+
+const memoryCandidateSelect = `SELECT id, COALESCE(conversation_id,''), COALESCE(run_id,''),
+	source_message_id, source_role, kind, content, status, extraction_reason, policy_reason,
+	confidence, created_at, workspace_id FROM memory_candidates`
 
 func scanMemoryCandidate(row scanner) (domain.MemoryCandidate, error) {
 	var item domain.MemoryCandidate
-	var conversationID sql.NullString
-	var runID sql.NullString
-	var status string
-	if err := row.Scan(
-		&item.ID, &conversationID, &runID, &item.SourceMessageID, &item.SourceRole,
-		&item.Kind, &item.Content, &status, &item.ExtractionReason, &item.PolicyReason, &item.Confidence, &item.CreatedAt,
-		&item.WorkspaceID,
-	); err != nil {
+	if err := row.Scan(&item.ID, &item.ConversationID, &item.RunID, &item.SourceMessageID, &item.SourceRole,
+		&item.Kind, &item.Content, &item.Status, &item.ExtractionReason, &item.PolicyReason, &item.Confidence,
+		&item.CreatedAt, &item.WorkspaceID); err != nil {
 		return domain.MemoryCandidate{}, err
 	}
-	if conversationID.Valid {
-		item.ConversationID = conversationID.String
-	}
-	if runID.Valid {
-		item.RunID = runID.String
-	}
-	item.Status = domain.MemoryCandidateStatus(status)
 	return item, nil
 }
 
-func scanMemory(row scanner) (domain.Memory, error) {
+const memoryColumns = `m.id, COALESCE(m.workspace_id::text,''), COALESCE(m.user_id,''), COALESCE(m.project_id,''),
+	COALESCE(m.conversation_id,''), COALESCE(m.run_id,''), COALESCE(m.source_message_id,''),
+	m.kind, m.content, m.metadata, m.created_at, m.updated_at, m.version, m.deleted_at`
+
+func scanMemory(row scanner, scores ...any) (domain.Memory, error) {
 	var item domain.Memory
-	var metadataJSON []byte
-	var workspaceID sql.NullString
-	var userID sql.NullString
-	var projectID sql.NullString
-	var conversationID sql.NullString
-	var runID sql.NullString
-	var sourceMessageID sql.NullString
-	if err := row.Scan(
-		&item.ID, &workspaceID, &userID, &projectID, &conversationID, &runID,
-		&sourceMessageID, &item.Kind, &item.Content, &metadataJSON, &item.CreatedAt, &item.UpdatedAt,
+	columns := []any{
+		&item.ID, &item.WorkspaceID, &item.UserID, &item.ProjectID, &item.ConversationID, &item.RunID,
+		&item.SourceMessageID, &item.Kind, &item.Content, jsonColumn{&item.Metadata}, &item.CreatedAt, &item.UpdatedAt,
 		&item.Version, &item.DeletedAt,
-	); err != nil {
+	}
+	if err := row.Scan(append(columns, scores...)...); err != nil {
 		return domain.Memory{}, err
-	}
-	if workspaceID.Valid {
-		item.WorkspaceID = workspaceID.String
-	}
-	if userID.Valid {
-		item.UserID = userID.String
-	}
-	if projectID.Valid {
-		item.ProjectID = projectID.String
-	}
-	if conversationID.Valid {
-		item.ConversationID = conversationID.String
-	}
-	if runID.Valid {
-		item.RunID = runID.String
-	}
-	if sourceMessageID.Valid {
-		item.SourceMessageID = sourceMessageID.String
-	}
-	if len(metadataJSON) > 0 {
-		if err := json.Unmarshal(metadataJSON, &item.Metadata); err != nil {
-			return domain.Memory{}, err
-		}
 	}
 	if item.Metadata == nil {
 		item.Metadata = map[string]any{}

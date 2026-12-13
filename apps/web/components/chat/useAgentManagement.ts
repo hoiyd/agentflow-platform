@@ -1,7 +1,12 @@
 import { useMemo, useState } from "react";
 import { archiveAgent, createAgent, listAgents, listSkills, updateAgent, type AgentInfo, type SkillInfo } from "../../lib/api";
 import { isDefaultAgent, type AgentConfigDraft } from "./AgentConfigPanel";
-import type { AgentOperationNotice } from "./ChatDialogs";
+
+type AgentOperationNotice = {
+  title: string;
+  message: string;
+  tone: "success" | "error";
+};
 
 // Agent edits configure the next submission; accepted Run state belongs to the Session.
 export function useAgentManagement(isStreaming: boolean) {

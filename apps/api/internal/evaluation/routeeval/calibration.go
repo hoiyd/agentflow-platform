@@ -3,6 +3,7 @@ package routeeval
 import (
 	"agentflow-platform/apps/api/internal/agent"
 	"math"
+	"slices"
 	"sort"
 )
 
@@ -56,7 +57,7 @@ func applyThresholds(samples []Sample, thresholds Thresholds) []Sample {
 		} else {
 			sample.ActualOutcome, sample.SelectedAgentID = agent.AgentSelectionOutcomeNoSuitable, ""
 		}
-		sample.AcceptableSelection = contains(sample.AcceptableAgentIDs, sample.SelectedAgentID)
+		sample.AcceptableSelection = slices.Contains(sample.AcceptableAgentIDs, sample.SelectedAgentID)
 		sample.UnsafeFalseRoute = sample.ActualOutcome == agent.AgentSelectionOutcomeSelected && !sample.AcceptableSelection
 	}
 	return result

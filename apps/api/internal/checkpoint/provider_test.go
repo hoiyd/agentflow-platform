@@ -66,15 +66,22 @@ func TestInternalProviderCommitsDurableStageTerminalAfterInterruptedCheckpointWr
 	fixtureStore, run := checkpointTestRun(t)
 	provider := NewInternalProvider(fixtureStore)
 	step := domain.CollaborationStep{ID: "stage-1", RunID: run.ID, ConversationID: run.ConversationID, Role: "worker", Input: "work"}
+	terminal := func(stage, output string) {
+		t.Helper()
+		if _, err := fixtureStore.CreateRunEvent(domain.RunEvent{
+			Type: domain.EventStageCompleted, RunID: run.ID, ConversationID: run.ConversationID,
+			StageID: stage, Payload: map[string]any{"output": output},
+		}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	terminal(step.ID, "before checkpoint")
 	if _, err := provider.RecordStageTransition(context.Background(), step, domain.EventStageStarted); err != nil {
 		t.Fatalf("start stage: %v", err)
 	}
-	if _, err := fixtureStore.CreateRunEvent(domain.RunEvent{
-		Type: domain.EventStageCompleted, RunID: run.ID, ConversationID: run.ConversationID,
-		StageID: step.ID, Payload: map[string]any{"output": "durable output"},
-	}); err != nil {
-		t.Fatalf("persist terminal event: %v", err)
-	}
+	terminal("other-stage", "unrelated output")
+	terminal(step.ID, "durable output")
+	terminal(step.ID, "later output")
 	report, err := provider.RestoreRun(context.Background(), run)
 	if err != nil {
 		t.Fatalf("restore interrupted checkpoint: %v", err)

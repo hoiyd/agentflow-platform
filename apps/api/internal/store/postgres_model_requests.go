@@ -24,7 +24,7 @@ func (s *PostgresStore) CreateModelRequestRecord(record domain.ModelRequestRecor
 	if err != nil {
 		return domain.ModelRequestRecord{}, err
 	}
-	defer func() { _ = tx.Rollback() }()
+	defer tx.Rollback()
 	if _, err = tx.Exec(`SELECT pg_advisory_xact_lock(hashtext($1))`, record.Envelope.RunID+":"+record.Envelope.ModelCallID); err != nil {
 		return domain.ModelRequestRecord{}, err
 	}
@@ -69,7 +69,7 @@ func (s *PostgresStore) ListModelRequestRecords(runID string) ([]domain.ModelReq
 		WHERE run_id=$1 AND capture_content<>'' AND capture_expires_at IS NOT NULL AND capture_expires_at<=NOW()`, runID); err != nil {
 		return nil, err
 	}
-	rows, err := s.db.Query(`
+	items, err := queryRows(s.db, scanModelRequestRecord, `
 		SELECT id, run_id, conversation_id, COALESCE(stage_id,''), COALESCE(turn_id,''),
 			model_call_id, attempt, operation, provider, model, COALESCE(context_manifest_id,''),
 			runtime_snapshot_hash, payload_hash, payload_bytes, parameters, source_token_breakdown, message_count,
@@ -79,18 +79,6 @@ func (s *PostgresStore) ListModelRequestRecords(runID string) ([]domain.ModelReq
 			capture_reconstructable, capture_expires_at, capture_expired, created_at
 		FROM model_request_records WHERE run_id=$1 ORDER BY created_at, id, attempt`, runID)
 	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	items := []domain.ModelRequestRecord{}
-	for rows.Next() {
-		item, err := scanModelRequestRecord(rows)
-		if err != nil {
-			return nil, err
-		}
-		items = append(items, item)
-	}
-	if err := rows.Err(); err != nil {
 		return nil, err
 	}
 	if len(items) == 0 {
@@ -105,17 +93,14 @@ func (s *PostgresStore) ListModelRequestRecords(runID string) ([]domain.ModelReq
 
 func scanModelRequestRecord(row scanner) (domain.ModelRequestRecord, error) {
 	var record domain.ModelRequestRecord
-	var parameters []byte
-	var sourceTokenBreakdown []byte
-	var mode string
 	err := row.Scan(
 		&record.Envelope.ID, &record.Envelope.RunID, &record.Envelope.ConversationID,
 		&record.Envelope.StageID, &record.Envelope.TurnID, &record.Envelope.ModelCallID,
 		&record.Envelope.Attempt, &record.Envelope.Operation, &record.Envelope.Provider,
 		&record.Envelope.Model, &record.Envelope.ContextManifestID,
 		&record.Envelope.RuntimeSnapshotHash, &record.Envelope.PayloadHash,
-		&record.Envelope.PayloadBytes, &parameters, &sourceTokenBreakdown, &record.Envelope.MessageCount,
-		&record.Envelope.ToolCount, &mode, &record.Capture.Content,
+		&record.Envelope.PayloadBytes, jsonColumn{&record.Envelope.Parameters}, jsonColumn{&record.Envelope.SourceTokenBreakdown},
+		&record.Envelope.MessageCount, &record.Envelope.ToolCount, &record.Capture.Mode, &record.Capture.Content,
 		&record.Capture.ContentHash, &record.Capture.OriginalBytes,
 		&record.Capture.StoredBytes, &record.Capture.Redacted,
 		&record.Capture.RedactionStrategy, &record.Capture.RedactionCount, &record.Capture.Truncated,
@@ -126,13 +111,6 @@ func scanModelRequestRecord(row scanner) (domain.ModelRequestRecord, error) {
 		return domain.ModelRequestRecord{}, ErrNotFound("model request")
 	}
 	if err != nil {
-		return domain.ModelRequestRecord{}, err
-	}
-	record.Capture.Mode = domain.ModelRequestCaptureMode(mode)
-	if err := json.Unmarshal(parameters, &record.Envelope.Parameters); err != nil {
-		return domain.ModelRequestRecord{}, err
-	}
-	if err := json.Unmarshal(sourceTokenBreakdown, &record.Envelope.SourceTokenBreakdown); err != nil {
 		return domain.ModelRequestRecord{}, err
 	}
 	return record, nil

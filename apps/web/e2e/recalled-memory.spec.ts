@@ -44,6 +44,7 @@ test("Replay corrects the current recalled memory without changing historical ev
     const frame = stream.match(/^event: done\r?\ndata: (.+)$/m);
     expect(frame).not.toBeNull();
     const done: ChatEvent = JSON.parse(frame![1]);
+    if (done.type !== "done") throw new Error(`Expected done payload, received ${done.type}`);
     expect(done.status).toBe("completed");
     expect(done.run_id).toBeTruthy();
     return replay(done.run_id!);

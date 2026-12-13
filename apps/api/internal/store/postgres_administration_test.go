@@ -205,7 +205,7 @@ func TestPostgresStoreAdministrativeLifecycle(t *testing.T) {
 
 	modelEvent, err := postgresStore.CreateRunEvent(domain.RunEvent{
 		RunID: run.ID, ConversationID: conversation.ID, StageID: step.ID,
-		Type: domain.EventModelCompleted,
+		Type: domain.EventModelCompleted, Sequence: 999, // A caller cannot choose the durable sequence.
 		Payload: map[string]any{
 			"prompt_tokens": 11, "completion_tokens": 7, "total_tokens": 18,
 			"token_usage_estimated": true,

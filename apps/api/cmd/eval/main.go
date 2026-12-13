@@ -19,10 +19,8 @@ import (
 	"agentflow-platform/apps/api/internal/evaluation/rageval"
 	"agentflow-platform/apps/api/internal/evaluation/routeeval"
 	"agentflow-platform/apps/api/internal/evaluation/tokenization"
-	"agentflow-platform/apps/api/internal/evaluation/tooleval"
 	"agentflow-platform/apps/api/internal/inference/openai"
 	"agentflow-platform/apps/api/internal/inference/routing"
-	"agentflow-platform/apps/api/internal/rag"
 )
 
 func main() {
@@ -87,16 +85,10 @@ func runTokenization(ctx context.Context, args []string, out, stderr io.Writer) 
 		fmt.Fprintln(stderr, err)
 		return 2
 	}
-	if !writeJSON(out, stderr, report) {
-		return 2
-	}
-	fmt.Fprintf(stderr, "tokenization: samples=%d passed=%t worst_absolute=%d worst_relative=%.1f%% failures=%d\n",
+	return finishReport(out, stderr, report, *enforce && !report.Gate.Passed,
+		"tokenization: samples=%d passed=%t worst_absolute=%d worst_relative=%.1f%% failures=%d\n",
 		len(report.Samples), report.Gate.Passed, report.Summary.WorstAbsoluteTokens,
 		report.Summary.WorstRelativePercent, report.Gate.BlockingFailures)
-	if *enforce && !report.Gate.Passed {
-		return 1
-	}
-	return 0
 }
 
 func runInference(ctx context.Context, args []string, out, stderr io.Writer) int {
@@ -133,15 +125,9 @@ func runInference(ctx context.Context, args []string, out, stderr io.Writer) int
 		fmt.Fprintln(stderr, err)
 		return 2
 	}
-	if !writeJSON(out, stderr, report) {
-		return 2
-	}
-	fmt.Fprintf(stderr, "inference: backend=%s model=%s checks=%d modes=%d passed=%t failures=%d\n",
+	return finishReport(out, stderr, report, *enforce && !report.Gate.Passed,
+		"inference: backend=%s model=%s checks=%d modes=%d passed=%t failures=%d\n",
 		report.Target.BackendVersion, report.Target.Model, len(report.Checks), len(report.Modes), report.Gate.Passed, report.Gate.BlockingFailures)
-	if *enforce && !report.Gate.Passed {
-		return 1
-	}
-	return 0
 }
 
 func runRoute(ctx context.Context, args []string, out, stderr io.Writer) int {
@@ -179,18 +165,12 @@ func runRoute(ctx context.Context, args []string, out, stderr io.Writer) int {
 		fmt.Fprintln(stderr, err)
 		return 2
 	}
-	if !writeJSON(out, stderr, report) {
-		return 2
-	}
 	summary := report.Summary["overall"]
-	fmt.Fprintf(stderr, "route: mode=%s evaluated=%d/%d failed=%d skipped=%d top1=%s unsafe=%s no_route_recall=%s invalid=%s fallback=%s tokens=%.1f latency_ms=%.1f\n",
+	return finishReport(out, stderr, report, *enforce && !report.Gate.Passed,
+		"route: mode=%s evaluated=%d/%d failed=%d skipped=%d top1=%s unsafe=%s no_route_recall=%s invalid=%s fallback=%s tokens=%.1f latency_ms=%.1f\n",
 		report.Config.RouterMode, summary.Evaluated, summary.Samples, summary.Failed, summary.NotEvaluated,
 		formatMetric(summary.Top1AcceptableSelection), formatMetric(summary.UnsafeFalseRoute), formatMetric(summary.NoRouteRecall),
 		formatMetric(summary.InvalidResponse), formatMetric(summary.FallbackRecovery), summary.MeanRouterTokens, summary.MeanLatencyMS)
-	if *enforce && !report.Gate.Passed {
-		return 1
-	}
-	return 0
 }
 
 func formatMetric(metric routeeval.Metric) string {
@@ -229,43 +209,38 @@ func runContext(ctx context.Context, args []string, out, stderr io.Writer) int {
 		}
 		contexteval.ApplyComparison(&report, baseline, *ablation)
 	}
-	if !writeJSON(out, stderr, report) {
-		return 2
-	}
-	fmt.Fprintf(stderr, "context: strategy=%s passed=%d/%d evaluated=%d gating_failures=%d retention=%.3f leaks=%d tokens=%.1f irrelevant=%.3f\n",
+	return finishReport(out, stderr, report, *enforce && !report.Gate.Passed,
+		"context: strategy=%s passed=%d/%d evaluated=%d gating_failures=%d retention=%.3f leaks=%d tokens=%.1f irrelevant=%.3f\n",
 		report.Config.Strategy, report.Summary.Passed, report.Summary.Samples, report.Summary.Evaluated,
 		report.Summary.GatingFailures, report.Summary.RequiredFactRetention, report.Summary.ForbiddenLeaks,
 		report.Summary.MeanInputTokens, report.Summary.MeanIrrelevantRatio)
-	if *enforce && !report.Gate.Passed {
-		return 1
-	}
-	return 0
 }
 
 func runRAG(ctx context.Context, args []string, out, stderr io.Writer) int {
 	flags := flag.NewFlagSet("eval rag", flag.ContinueOnError)
 	flags.SetOutput(stderr)
-	dataset := flags.String("dataset", "../../examples/knowledge/golden-dataset.v1.json", "Golden Dataset JSON path")
-	manifest := flags.String("corpus-manifest", "../../examples/knowledge/golden-v1/corpus-manifest.v1.json", "corpus manifest JSON path")
-	topK := flags.Int("top-k", 5, "retrieval result limit (1-20)")
-	minSimilarity := flags.Float64("min-similarity", 0.15, "minimum dense similarity (0-1)")
-	minimumEvidenceCoverage := flags.Float64("min-evidence-coverage", 0.25, "minimum query-term coverage required by the relevance gate (0.05-1)")
-	retrievalMode := flags.String("retrieval-mode", "hybrid", "retrieval mode: dense_only, lexical_only, or hybrid")
-	rerankerMode := flags.String("reranker", "heuristic", "reranker: heuristic or tei")
-	liveReranking := flags.Bool("live-reranking", false, "explicitly authorize sending evaluation candidates to the reranker")
-	rerankerBaseURL := flags.String("reranker-base-url", "", "TEI HTTP(S) origin")
-	rerankerModel := flags.String("reranker-model", "", "declared pinned TEI model ID")
-	rerankerRevision := flags.String("reranker-revision", "", "declared pinned model revision")
-	rerankerTimeout := flags.Duration("reranker-timeout", 3*time.Second, "per rerank request deadline")
-	embeddingProfile := flags.String("embedding-profile", "hash", "embedding profile: hash, openai_compatible, or ollama")
-	liveEmbeddings := flags.Bool("live-embeddings", false, "explicitly authorize embedding model requests")
-	embeddingBaseURL := flags.String("embedding-base-url", "https://api.openai.com/v1", "OpenAI-compatible base URL or Ollama /api/embed URL")
-	embeddingModel := flags.String("embedding-model", "", "required model ID for a real embedding profile")
-	embeddingDimensions := flags.Int("embedding-dimensions", 0, "required vector dimensions for a real embedding profile")
-	maxEmbeddingCalls := flags.Int("max-embedding-calls", 0, "required physical request budget across indexing, queries, and retries")
-	maxEmbeddingInputTokens := flags.Int("max-embedding-input-tokens", 0, "required estimated input-token budget across indexing and queries")
-	embeddingRetryAttempts := flags.Int("embedding-retry-attempts", 2, "maximum attempts per embedding input (1-5)")
-	embeddingTimeout := flags.Duration("embedding-timeout", 2*time.Minute, "deadline for the complete embedding evaluation, at most 5m")
+	var opts rageval.Options
+	flags.StringVar(&opts.DatasetPath, "dataset", "../../examples/knowledge/golden-dataset.v1.json", "Golden Dataset JSON path")
+	flags.StringVar(&opts.CorpusManifestPath, "corpus-manifest", "../../examples/knowledge/golden-v1/corpus-manifest.v1.json", "corpus manifest JSON path")
+	flags.IntVar(&opts.TopK, "top-k", 5, "retrieval result limit (1-20)")
+	flags.Float64Var(&opts.MinSimilarity, "min-similarity", 0.15, "minimum dense similarity (0-1)")
+	flags.Float64Var(&opts.MinimumEvidenceCoverage, "min-evidence-coverage", 0.25, "minimum query-term coverage required by the relevance gate (0.05-1)")
+	flags.StringVar(&opts.RetrievalMode, "retrieval-mode", "hybrid", "retrieval mode: dense_only, lexical_only, or hybrid")
+	flags.StringVar(&opts.Reranker.Mode, "reranker", "heuristic", "reranker: heuristic or tei")
+	flags.BoolVar(&opts.LiveReranking, "live-reranking", false, "explicitly authorize sending evaluation candidates to the reranker")
+	flags.StringVar(&opts.Reranker.BaseURL, "reranker-base-url", "", "TEI HTTP(S) origin")
+	flags.StringVar(&opts.Reranker.Model, "reranker-model", "", "declared pinned TEI model ID")
+	flags.StringVar(&opts.Reranker.Revision, "reranker-revision", "", "declared pinned model revision")
+	flags.DurationVar(&opts.Reranker.Timeout, "reranker-timeout", 3*time.Second, "per rerank request deadline")
+	flags.StringVar(&opts.EmbeddingProfile.Name, "embedding-profile", "hash", "embedding profile: hash, openai_compatible, or ollama")
+	flags.BoolVar(&opts.EmbeddingProfile.Live, "live-embeddings", false, "explicitly authorize embedding model requests")
+	flags.StringVar(&opts.EmbeddingProfile.BaseURL, "embedding-base-url", "https://api.openai.com/v1", "OpenAI-compatible base URL or Ollama /api/embed URL")
+	flags.StringVar(&opts.EmbeddingProfile.Model, "embedding-model", "", "required model ID for a real embedding profile")
+	flags.IntVar(&opts.EmbeddingProfile.Dimensions, "embedding-dimensions", 0, "required vector dimensions for a real embedding profile")
+	flags.IntVar(&opts.EmbeddingProfile.MaxCalls, "max-embedding-calls", 0, "required physical request budget across indexing, queries, and retries")
+	flags.IntVar(&opts.EmbeddingProfile.MaxInputTokens, "max-embedding-input-tokens", 0, "required estimated input-token budget across indexing and queries")
+	flags.IntVar(&opts.EmbeddingProfile.RetryMaxAttempts, "embedding-retry-attempts", 2, "maximum attempts per embedding input (1-5)")
+	flags.DurationVar(&opts.EmbeddingProfile.Timeout, "embedding-timeout", 2*time.Minute, "deadline for the complete embedding evaluation, at most 5m")
 	baselinePath := flags.String("baseline", "", "optional prior rag-eval-v1 JSON report")
 	ablation := flags.Bool("ablation", false, "allow exactly one declared pipeline/configuration difference")
 	enforce := flags.Bool("enforce", false, "exit 1 when the gate or comparable baseline check fails")
@@ -274,7 +249,7 @@ func runRAG(ctx context.Context, args []string, out, stderr io.Writer) int {
 	}
 	provided := map[string]bool{}
 	flags.Visit(func(item *flag.Flag) { provided[item.Name] = true })
-	if !strings.EqualFold(strings.TrimSpace(*embeddingProfile), rageval.EmbeddingProfileHash) && (!provided["min-similarity"] || !provided["min-evidence-coverage"]) {
+	if !strings.EqualFold(strings.TrimSpace(opts.EmbeddingProfile.Name), rageval.EmbeddingProfileHash) && (!provided["min-similarity"] || !provided["min-evidence-coverage"]) {
 		fmt.Fprintln(stderr, "real embedding profiles require explicit --min-similarity and --min-evidence-coverage values; calibrate them before interpreting quality")
 		return 2
 	}
@@ -282,13 +257,10 @@ func runRAG(ctx context.Context, args []string, out, stderr io.Writer) int {
 		fmt.Fprintln(stderr, "--ablation requires --baseline")
 		return 2
 	}
-	report, err := rageval.Run(ctx, rageval.Options{DatasetPath: *dataset, CorpusManifestPath: *manifest,
-		TopK: *topK, MinSimilarity: *minSimilarity, MinimumEvidenceCoverage: *minimumEvidenceCoverage, RetrievalMode: *retrievalMode,
-		Reranker: rag.RerankerConfig{Mode: *rerankerMode, BaseURL: *rerankerBaseURL, Model: *rerankerModel, Revision: *rerankerRevision, Timeout: *rerankerTimeout, APIKey: credential.FromEnvironment("RERANKER_API_KEY")}, LiveReranking: *liveReranking,
-		EmbeddingProfile: rageval.EmbeddingProfileOptions{Name: *embeddingProfile, Live: *liveEmbeddings, APIKey: credential.FromEnvironment("OPENAI_API_KEY").Reveal(),
-			BaseURL: *embeddingBaseURL, Model: *embeddingModel, Dimensions: *embeddingDimensions, MaxCalls: *maxEmbeddingCalls,
-			MaxInputTokens: *maxEmbeddingInputTokens, RetryMaxAttempts: *embeddingRetryAttempts, Timeout: *embeddingTimeout},
-		Revision: evalreport.GitRevision(ctx)})
+	opts.Reranker.APIKey = credential.FromEnvironment("RERANKER_API_KEY")
+	opts.EmbeddingProfile.APIKey = credential.FromEnvironment("OPENAI_API_KEY").Reveal()
+	opts.Revision = evalreport.GitRevision(ctx)
+	report, err := rageval.Run(ctx, opts)
 	if err != nil {
 		fmt.Fprintln(stderr, err)
 		return 2
@@ -302,81 +274,19 @@ func runRAG(ctx context.Context, args []string, out, stderr io.Writer) int {
 		}
 		rageval.ApplyComparison(&report, baseline, *ablation)
 	}
-	if !writeJSON(out, stderr, report) {
-		return 2
-	}
-	fmt.Fprintf(stderr, "rag: profile=%s retrieval_mode=%s passed=%d/%d evaluated=%d gating_failures=%d mrr=%.3f ndcg=%.3f leaks=%d latency_ms=%.1f embedding_requests=%d\n",
+	return finishReport(out, stderr, report, *enforce && !report.Gate.Passed,
+		"rag: profile=%s retrieval_mode=%s passed=%d/%d evaluated=%d gating_failures=%d mrr=%.3f ndcg=%.3f leaks=%d latency_ms=%.1f embedding_requests=%d\n",
 		report.EmbeddingProfile.Name, report.Config.RetrievalMode,
 		report.Summary.Passed, report.Summary.Samples, report.Summary.Evaluated, report.Summary.GatingFailures,
 		report.Summary.MRR, report.Summary.NDCG, report.Summary.LeakCount, report.Summary.MeanLatencyMS, report.EmbeddingProfile.Usage.PhysicalRequests)
-	if *enforce && !report.Gate.Passed {
-		return 1
-	}
-	return 0
 }
 
-func runTool(ctx context.Context, args []string, out, stderr io.Writer) int {
-	flags := flag.NewFlagSet("eval tool", flag.ContinueOnError)
-	flags.SetOutput(stderr)
-	profile := flags.String("profile", "artifact", "task profile: artifact, file_skill or knowledge")
-	taskOptions := toolTaskFlags(flags)
-	live := flags.Bool("live", false, "explicitly authorize model API requests")
-	model := flags.String("model", "", "required model ID")
-	base := flags.String("base-url", "https://api.openai.com/v1", "OpenAI-compatible base URL")
-	trials := flags.Int("trials", 1, "repetitions per task and arm (1-20)")
-	calls := flags.Int("max-model-calls", 0, "required total suite model-call budget")
-	tokens := flags.Int("max-total-tokens", 0, "required total suite token budget")
-	timeout := flags.Duration("timeout", 60*time.Second, "deadline per sample, at most 5m")
-	enforce := flags.Bool("enforce", false, "exit 1 if the selected profile's rollout gate fails")
-	if flags.Parse(args) != nil {
-		return 2
-	}
-	if *profile == "file_skill" {
-		return runFileSkill(ctx, out, stderr, taskOptions, *live, *model, *base, *trials, *calls, *tokens, *timeout, *enforce, flags.NArg())
-	}
-	if *profile == "knowledge" {
-		return runKnowledgeTool(ctx, out, stderr, flags, taskOptions, *live, *model, *base, *trials, *calls, *tokens, *timeout, *enforce)
-	}
-	if *profile != "artifact" {
-		fmt.Fprintln(stderr, "unknown Tool task profile")
-		return 2
-	}
-	// Reject a mistyped experiment instead of spending its budget on the
-	// default Artifact task while silently ignoring the supplied configuration.
-	misplaced := false
-	flags.Visit(func(f *flag.Flag) {
-		switch f.Name {
-		case "profile", "live", "model", "base-url", "trials", "max-model-calls", "max-total-tokens", "timeout", "enforce":
-		default:
-			misplaced = true
-		}
-	})
-	if misplaced {
-		fmt.Fprintln(stderr, "file/Skill experiment flags require --profile file_skill")
-		return 2
-	}
-	providerCredential := credential.FromEnvironment("OPENAI_API_KEY")
-	if !*live || strings.TrimSpace(*model) == "" || !providerCredential.Available() || flags.NArg() != 0 {
-		fmt.Fprintln(stderr, "Requires --live, --model, OPENAI_API_KEY and explicit positive budgets. Offline: go test ./internal/evaluation/tooleval")
-		return 2
-	}
-	client := openai.NewClientWithTimeout(providerCredential.Reveal(), *base, *model, *timeout)
-	report, err := tooleval.Run(ctx, client, tooleval.Options{Trials: *trials, MaxModelCalls: *calls,
-		MaxTotalTokens: *tokens, Timeout: *timeout, Revision: evalreport.GitRevision(ctx)})
-	if err != nil {
-		fmt.Fprintln(stderr, err)
-		return 2
-	}
+func finishReport(out, stderr io.Writer, report any, gateFailed bool, summary string, args ...any) int {
 	if !writeJSON(out, stderr, report) {
 		return 2
 	}
-	for _, arm := range []string{"without_tools", "full_context", "with_tools"} {
-		summary := report.Summary[arm]
-		fmt.Fprintf(stderr, "%s: verified=%d/%d evaluated=%d tokens=%.1f model_calls=%.1f tool_calls=%.1f latency_ms=%.1f\n",
-			arm, summary.Verified, summary.Samples, summary.Evaluated, summary.MeanTokens, summary.MeanModelCalls,
-			summary.MeanToolCalls, summary.MeanLatencyMS)
-	}
-	if *enforce && !report.Passed() {
+	fmt.Fprintf(stderr, summary, args...)
+	if gateFailed {
 		return 1
 	}
 	return 0

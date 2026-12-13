@@ -54,6 +54,5 @@ func (r *Runtime) resumeAutonomousAfterTurn(ctx context.Context, run domain.Run,
 	prepared := PreparedCollaborationRun{WorkerAgent: restored.agent, Run: run}
 	release()
 	loopCtx := context.WithValue(ctx, resumedIterationKey{}, step.Iteration)
-	resumed, failures := r.runAutonomousFromState(loopCtx, prepared, firstAutonomousTask(steps), state)
-	return forwardResumedEvents(resumed, failures, events)
+	return r.runAutonomousFromState(loopCtx, prepared, firstAutonomousTask(steps), state, events)
 }

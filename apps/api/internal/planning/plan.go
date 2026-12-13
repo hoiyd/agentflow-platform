@@ -50,9 +50,8 @@ func Read(events []domain.RunEvent) *domain.RunPlan {
 		if events[i].Type != domain.EventPlanRecorded {
 			continue
 		}
-		data, err := json.Marshal(events[i].Payload)
 		var plan domain.RunPlan
-		if err != nil || json.Unmarshal(data, &plan) != nil || plan.Hash != Hash(plan) {
+		if domain.DecodeEventValue(events[i].Payload, &plan) != nil || plan.Hash != Hash(plan) {
 			return nil
 		}
 		return &plan
@@ -73,9 +72,8 @@ func Record(run domain.Run, input, proposal string, events []domain.RunEvent) (d
 		if item.Payload["truncated"] == true || item.Payload["artifact"] != nil {
 			return domain.RunPlan{}, errors.New("plan source evidence is incomplete")
 		}
-		data, err := json.Marshal(item.Payload["result"])
 		var source domain.PlanSource
-		if err != nil || json.Unmarshal(data, &source) != nil || source.Root == "" || source.Path == "" || source.RootRevision == "" || source.ContentHash == "" || source.FileID == "" {
+		if domain.DecodeEventValue(item.Payload["result"], &source) != nil || source.Root == "" || source.Path == "" || source.RootRevision == "" || source.ContentHash == "" || source.FileID == "" {
 			return domain.RunPlan{}, errors.New("plan source identity is unavailable")
 		}
 		key := source.Root + "\x00" + source.Path

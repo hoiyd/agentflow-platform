@@ -112,12 +112,8 @@ func prepareToolVisibility(ctx context.Context, catalog *tool.Catalog, request R
 	}
 	v.search, _ = v.catalog.ResolveReady(discoveryToolName)
 	if latest != nil {
-		data, err := json.Marshal(latest.Payload)
-		if err != nil {
-			return nil, err
-		}
 		var restored domain.ToolDiscoveryState
-		if err := json.Unmarshal(data, &restored); err != nil {
+		if err := domain.DecodeEventValue(latest.Payload, &restored); err != nil {
 			return nil, err
 		}
 		if restored.Mode != "lazy" || restored.CandidateDigest != v.state.CandidateDigest || restored.SearchCalls < 0 || restored.SearchCalls > maxSearchCalls || len(restored.Active) > maxActiveTools {

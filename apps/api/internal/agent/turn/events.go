@@ -1,7 +1,6 @@
 package turn
 
 import (
-	eventpkg "agentflow-platform/apps/api/internal/event"
 	"time"
 )
 
@@ -22,24 +21,14 @@ const (
 )
 
 type Event struct {
-	Type             EventType
-	RunID            string
-	StepID           string
-	TurnID           string
-	ConversationID   string
-	Reasoning        *eventpkg.ModelReasoningPayload
-	Delta            string
-	DisplayText      *string
-	DisplayTruncated bool
-	ModelCallID      string
-	Attempt          int
-	Reset            bool
-	ToolName         string
-	ToolCallID       string
-	Result           *Result
-	Error            string
-	Cause            error
-	Timestamp        time.Time
+	ModelEvent
+	RunID          string
+	StepID         string
+	TurnID         string
+	ConversationID string
+	Result         *Result
+	Cause          error
+	Timestamp      time.Time
 }
 
 type EventHandler func(Event)

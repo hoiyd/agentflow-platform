@@ -9,7 +9,11 @@ export function setWorkspaceID(value: string): void { workspaceId = value; }
 export function getWorkspaceID(): string { return workspaceId; }
 export function apiURL(path: string): string { return `${API_BASE}${path}`; }
 
-type APIRequestPolicy = {
+export function jsonRequest(method: "POST" | "PATCH", body: unknown, signal?: AbortSignal): RequestInit {
+  return { method, headers: { "Content-Type": "application/json" }, body: JSON.stringify(body), signal };
+}
+
+export type APIRequestPolicy = {
   errorMessage: string;
   includeErrorBody?: boolean;
   requireBody?: boolean;

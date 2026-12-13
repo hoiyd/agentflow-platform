@@ -1,9 +1,6 @@
 package store
 
 import (
-	"database/sql"
-	"encoding/json"
-	"errors"
 	"strings"
 	"time"
 
@@ -16,18 +13,8 @@ func (s *PostgresStore) RepairInterruptedRun(request domain.InterruptedRunRepair
 	if err != nil {
 		return domain.InterruptedRunRepairResult{}, err
 	}
-	defer func() { _ = tx.Rollback() }()
-	if _, err := tx.Exec(`SELECT pg_advisory_xact_lock(hashtext($1))`, request.RunID); err != nil {
-		return domain.InterruptedRunRepairResult{}, err
-	}
-	run, err := scanRun(tx.QueryRow(`
-		SELECT id, workspace_id::text, agent_id, conversation_id, status, error,
-			runtime_snapshot, completion_contract, verification_status, started_at, execution_started_at,
-			active_runtime_ms, heartbeat_at, completed_at, created_at, updated_at
-		FROM runs WHERE id = $1 FOR UPDATE`, request.RunID))
-	if errors.Is(err, sql.ErrNoRows) {
-		return domain.InterruptedRunRepairResult{}, ErrNotFound("run")
-	}
+	defer tx.Rollback()
+	run, err := lockRunForTransition(tx, request.RunID)
 	if err != nil {
 		return domain.InterruptedRunRepairResult{}, err
 	}
@@ -54,18 +41,7 @@ func (s *PostgresStore) RepairInterruptedRun(request domain.InterruptedRunRepair
 			return domain.InterruptedRunRepairResult{}, err
 		}
 		prepared.Payload, _ = redaction.Map(prepared.Payload)
-		payload, err := json.Marshal(prepared.Payload)
-		if err != nil {
-			return domain.InterruptedRunRepairResult{}, err
-		}
-		if _, err := tx.Exec(`
-			INSERT INTO run_events (
-				id, run_id, conversation_id, stage_id, turn_id, parent_event_id,
-				type, schema_version, sequence, payload, timestamp
-			) VALUES ($1,$2,NULLIF($3,''),NULLIF($4,''),NULLIF($5,''),NULLIF($6,''),$7,$8,$9,$10,$11)`,
-			prepared.ID, prepared.RunID, prepared.ConversationID, prepared.StageID,
-			prepared.TurnID, prepared.ParentEventID, string(prepared.Type),
-			prepared.SchemaVersion, prepared.Sequence, payload, prepared.Timestamp); err != nil {
+		if err := appendTransitionEvent(tx, prepared); err != nil {
 			return domain.InterruptedRunRepairResult{}, err
 		}
 		appended = append(appended, prepared)
@@ -104,9 +80,7 @@ func (s *PostgresStore) RepairInterruptedRun(request domain.InterruptedRunRepair
 			completed_at = $3,
 			updated_at = $3
 		WHERE id = $4
-		RETURNING id, workspace_id, agent_id, conversation_id, status, error,
-			runtime_snapshot, completion_contract, verification_status, started_at, execution_started_at,
-			active_runtime_ms, heartbeat_at, completed_at, created_at, updated_at`,
+		RETURNING `+runColumns,
 		string(status), errorMessage, now, request.RunID))
 	if err != nil {
 		return domain.InterruptedRunRepairResult{}, err

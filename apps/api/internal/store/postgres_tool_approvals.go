@@ -20,28 +20,13 @@ const toolApprovalSchema = `CREATE TABLE IF NOT EXISTS tool_approvals (
 
 func scanToolApproval(row scanner) (approval.Mutation, error) {
 	var m approval.Mutation
-	var data []byte
-	err := row.Scan(&data, &m.Checkpoint, &m.Claim)
-	if err == nil {
-		err = json.Unmarshal(data, &m.ToolApproval)
-	}
+	err := row.Scan(jsonColumn{&m.ToolApproval}, &m.Checkpoint, &m.Claim)
 	return m, err
 }
 
-// Same lock order as Run transitions: run sequence, authenticated Inbox, Run row.
 func lockToolApproval(ctx context.Context, tx *sql.Tx, owner, workspace, run, id string) (approval.Mutation, string, error) {
-	if _, err := tx.ExecContext(ctx, `SELECT pg_advisory_xact_lock(hashtext($1))`, run); err != nil {
-		return approval.Mutation{}, "", err
-	}
-	var conversation string
-	if err := tx.QueryRowContext(ctx, `SELECT conversation_id FROM runs WHERE id=$1 AND workspace_id=$2`, run, workspace).Scan(&conversation); err != nil {
-		return approval.Mutation{}, "", ErrNotFound("run")
-	}
-	if err := lockInbox(ctx, tx, owner, workspace, conversation); err != nil {
-		return approval.Mutation{}, "", err
-	}
-	var status string
-	if err := tx.QueryRowContext(ctx, `SELECT status FROM runs WHERE id=$1 FOR UPDATE`, run).Scan(&status); err != nil {
+	status, err := lockInterruptRun(ctx, tx, owner, workspace, run)
+	if err != nil {
 		return approval.Mutation{}, "", err
 	}
 	m, err := scanToolApproval(tx.QueryRowContext(ctx, `SELECT record,checkpoint,claim FROM tool_approvals WHERE id=$1 AND run_id=$2 FOR UPDATE`, id, run))
@@ -87,11 +72,7 @@ func approvalEvent(ctx context.Context, tx *sql.Tx, m *approval.Mutation, kind d
 	}
 	data, _ := json.Marshal(payload)
 	item := domain.RunEvent{ID: NewID("event"), RunID: m.RunID, ConversationID: m.ConversationID, StageID: m.StageID, TurnID: m.TurnID, Type: kind, SchemaVersion: 1, Timestamp: time.Now().UTC(), Payload: payload}
-	err := tx.QueryRowContext(ctx, `INSERT INTO run_events(id,run_id,conversation_id,stage_id,turn_id,type,schema_version,sequence,payload,timestamp) VALUES($1,$2,$3,NULLIF($4,''),$5,$6,1,(SELECT COALESCE(MAX(sequence),0)+1 FROM run_events WHERE run_id=$2),$7,$8) RETURNING sequence`, item.ID, item.RunID, item.ConversationID, item.StageID, item.TurnID, kind, data, item.Timestamp).Scan(&item.Sequence)
-	if err == nil {
-		m.Events = append(m.Events, item)
-	}
-	return err
+	return appendInterruptEvent(ctx, tx, item, data, &m.Events)
 }
 
 func (s *PostgresStore) SuspendToolApproval(ctx context.Context, record domain.ToolApproval, checkpoint json.RawMessage) (approval.Mutation, error) {
@@ -107,17 +88,8 @@ func (s *PostgresStore) SuspendToolApproval(ctx context.Context, record domain.T
 		return m, err
 	}
 	defer tx.Rollback()
-	if _, err = tx.ExecContext(ctx, `SELECT pg_advisory_xact_lock(hashtext($1))`, record.RunID); err != nil {
-		return m, err
-	}
-	if err = tx.QueryRowContext(ctx, `SELECT w.owner_user_id,r.workspace_id FROM runs r JOIN workspaces w ON w.id=r.workspace_id WHERE r.id=$1 AND r.conversation_id=$2`, record.RunID, record.ConversationID).Scan(&m.OwnerID, &m.WorkspaceID); err != nil {
-		return m, err
-	}
-	if err = lockInbox(ctx, tx, m.OwnerID, m.WorkspaceID, m.ConversationID); err != nil {
-		return m, err
-	}
-	var status string
-	if err = tx.QueryRowContext(ctx, `SELECT status FROM runs WHERE id=$1 FOR UPDATE`, record.RunID).Scan(&status); err != nil {
+	status, err := lockRunForSuspension(ctx, tx, record.RunID, record.ConversationID, &m.OwnerID, &m.WorkspaceID)
+	if err != nil {
 		return m, err
 	}
 	var real bool
@@ -161,13 +133,9 @@ func (s *PostgresStore) ListToolApprovals(ctx context.Context, owner, workspace,
 	defer rows.Close()
 	items := []domain.ToolApproval{}
 	for rows.Next() {
-		var data []byte
-		var status string
-		if err = rows.Scan(&data, &status); err != nil {
-			return nil, err
-		}
 		var item domain.ToolApproval
-		if err = json.Unmarshal(data, &item); err != nil {
+		var status string
+		if err = rows.Scan(jsonColumn{&item}, &status); err != nil {
 			return nil, err
 		}
 		if item.Status == "pending" || item.Status == "approved" || status == "failed_recoverable" && (item.Status == "claimed" || item.Status == "consumed") {

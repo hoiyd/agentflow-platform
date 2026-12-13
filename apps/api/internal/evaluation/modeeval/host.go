@@ -15,7 +15,7 @@ func newHost(ctx context.Context, data Dataset, opts Options) (*host, error) {
 		SystemPrompt: "Read the authorized material. Return the requested JSON report with exact facts and quotation. Never perform writes.",
 		Tools:        []string{"file_read"}, Executor: domain.DefaultAgentExecutor,
 		RoutingHints: domain.AgentRoutingHints{Capabilities: []string{"evidence_report"}, TaskExamples: []string{data.Task}},
-	}}, runtimehost.Options{DatabaseURL: opts.DatabaseURL, BaseURL: opts.BaseURL, Model: opts.Model, CredentialEnvironment: opts.CredentialEnvironment, MaxRequests: opts.MaxRequests, SampleCalls: opts.SampleCalls, SampleTokens: opts.SampleTokens, TimeoutMS: opts.TimeoutMS})
+	}}, opts.Options)
 	if err != nil {
 		return nil, err
 	}

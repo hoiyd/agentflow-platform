@@ -112,14 +112,9 @@ func (s *PostgresStore) ClaimToolApproval(ctx context.Context, owner, workspace,
 		return m, err
 	}
 	if status == "failed_recoverable" && m.StageID != "" {
-		var stage string
-		if err = tx.QueryRowContext(ctx, `SELECT status FROM collaboration_steps WHERE id=$1 AND run_id=$2 FOR UPDATE`, m.StageID, run).Scan(&stage); err != nil {
+		if reopened, err := reopenInterruptedStage(ctx, tx, m.StageID, run); err != nil {
 			return m, err
-		}
-		if stage == "failed" {
-			if _, err = tx.ExecContext(ctx, `UPDATE collaboration_steps SET status='running',error='',updated_at=NOW() WHERE id=$1`, m.StageID); err != nil {
-				return m, err
-			}
+		} else if reopened {
 			// Reopen only the existing interrupted Stage, never create a replacement.
 			if err = approvalEvent(ctx, tx, &m, domain.EventStageStarted); err != nil {
 				return m, err

@@ -27,15 +27,9 @@ const clarificationColumns = `id,run_id,conversation_id,stage_id,turn_id,tool_ca
 
 func scanClarification(row scanner) (domain.Clarification, error) {
 	var c domain.Clarification
-	var q, a []byte
-	err := row.Scan(&c.ID, &c.RunID, &c.ConversationID, &c.StageID, &c.TurnID, &c.ToolCallID, &c.Version, &c.Status, &q, &a, &c.CreatedAt, &c.ExpiresAt, &c.AnsweredAt, &c.AppliedAt)
-	if err != nil {
-		return c, err
-	}
-	if err = json.Unmarshal(q, &c.Questions); err != nil {
-		return c, err
-	}
-	err = json.Unmarshal(a, &c.Answers)
+	err := row.Scan(&c.ID, &c.RunID, &c.ConversationID, &c.StageID, &c.TurnID, &c.ToolCallID,
+		&c.Version, &c.Status, jsonColumn{&c.Questions}, jsonColumn{&c.Answers},
+		&c.CreatedAt, &c.ExpiresAt, &c.AnsweredAt, &c.AppliedAt)
 	return c, err
 }
 
@@ -55,18 +49,9 @@ func (s *PostgresStore) SuspendClarification(ctx context.Context, input domain.C
 		return c, err
 	}
 	defer tx.Rollback()
-	if _, err = tx.ExecContext(ctx, `SELECT pg_advisory_xact_lock(hashtext($1))`, c.RunID); err != nil {
-		return c, err
-	}
 	var owner, workspace string
-	if err = tx.QueryRowContext(ctx, `SELECT w.owner_user_id,r.workspace_id FROM runs r JOIN workspaces w ON w.id=r.workspace_id WHERE r.id=$1 AND r.conversation_id=$2`, c.RunID, c.ConversationID).Scan(&owner, &workspace); err != nil {
-		return c, err
-	}
-	if err = lockInbox(ctx, tx, owner, workspace, c.ConversationID); err != nil {
-		return c, err
-	}
-	var status string
-	if err = tx.QueryRowContext(ctx, `SELECT status FROM runs WHERE id=$1 FOR UPDATE`, c.RunID).Scan(&status); err != nil {
+	status, err := lockRunForSuspension(ctx, tx, c.RunID, c.ConversationID, &owner, &workspace)
+	if err != nil {
 		return c, err
 	}
 	if status != "running" {
@@ -104,8 +89,8 @@ func (s *PostgresStore) SuspendClarification(ctx context.Context, input domain.C
 	if count >= 16 {
 		return c, clarification.ErrInvalid
 	}
-	q, _ := json.Marshal(c.Questions)
-	c, err = scanClarificationMutation(tx.QueryRowContext(ctx, `INSERT INTO run_clarifications(id,run_id,conversation_id,stage_id,turn_id,tool_call_id,status,questions,checkpoint) VALUES($1,$2,$3,$4,$5,$6,'pending',$7,$8) RETURNING `+clarificationColumns, NewID("question"), c.RunID, c.ConversationID, c.StageID, c.TurnID, c.ToolCallID, q, checkpoint))
+	c, err = scanClarificationMutation(tx.QueryRowContext(ctx, `INSERT INTO run_clarifications(id,run_id,conversation_id,stage_id,turn_id,tool_call_id,status,questions,checkpoint) VALUES($1,$2,$3,$4,$5,$6,'pending',$7,$8) RETURNING `+clarificationColumns,
+		NewID("question"), c.RunID, c.ConversationID, c.StageID, c.TurnID, c.ToolCallID, jsonColumn{c.Questions}, checkpoint))
 	if err != nil {
 		return c, err
 	}
@@ -160,18 +145,8 @@ func (s *PostgresStore) ListClarifications(ctx context.Context, owner, workspace
 }
 
 func lockClarification(ctx context.Context, tx *sql.Tx, owner, workspace, run, id string) (domain.Clarification, string, error) {
-	if _, err := tx.ExecContext(ctx, `SELECT pg_advisory_xact_lock(hashtext($1))`, run); err != nil {
-		return domain.Clarification{}, "", err
-	}
-	var conv string
-	if err := tx.QueryRowContext(ctx, `SELECT conversation_id FROM runs WHERE id=$1 AND workspace_id=$2`, run, workspace).Scan(&conv); err != nil {
-		return domain.Clarification{}, "", ErrNotFound("run")
-	}
-	if err := lockInbox(ctx, tx, owner, workspace, conv); err != nil {
-		return domain.Clarification{}, "", err
-	}
-	var status string
-	if err := tx.QueryRowContext(ctx, `SELECT status FROM runs WHERE id=$1 FOR UPDATE`, run).Scan(&status); err != nil {
+	status, err := lockInterruptRun(ctx, tx, owner, workspace, run)
+	if err != nil {
 		return domain.Clarification{}, "", err
 	}
 	c, err := scanClarification(tx.QueryRowContext(ctx, `SELECT `+clarificationColumns+` FROM run_clarifications WHERE id=$1 AND run_id=$2 FOR UPDATE`, id, run))
@@ -198,7 +173,7 @@ func (s *PostgresStore) AnswerClarification(ctx context.Context, owner, workspac
 	if err = clarification.ValidateAnswers(c.Questions, input.Answers); err != nil {
 		return c, err
 	}
-	answers, _ := json.Marshal(input.Answers)
+	answers := jsonColumn{input.Answers}
 	if c.Status == "answered" || c.Status == "applied" {
 		var same bool
 		err = tx.QueryRowContext(ctx, `SELECT answer_key=$2 AND answers=$3::jsonb FROM run_clarifications WHERE id=$1`, id, input.IdempotencyKey, answers).Scan(&same)
@@ -277,14 +252,9 @@ func (s *PostgresStore) ClaimClarification(ctx context.Context, owner, workspace
 	if status == "failed_recoverable" && c.StageID != "" {
 		// Only this bound continuation can reopen its exact interrupted Stage.
 		// Generic checkpoint transitions remain strict and stage recreation is not used.
-		var stageStatus string
-		if err = tx.QueryRowContext(ctx, `SELECT status FROM collaboration_steps WHERE id=$1 AND run_id=$2 FOR UPDATE`, c.StageID, run).Scan(&stageStatus); err != nil {
+		if reopened, err := reopenInterruptedStage(ctx, tx, c.StageID, run); err != nil {
 			return c, err
-		}
-		if stageStatus == "failed" {
-			if _, err = tx.ExecContext(ctx, `UPDATE collaboration_steps SET status='running',error='',updated_at=NOW() WHERE id=$1`, c.StageID); err != nil {
-				return c, err
-			}
+		} else if reopened {
 			if err = clarificationEvent(ctx, tx, &c, domain.EventStageStarted); err != nil {
 				return c, err
 			}
@@ -355,18 +325,14 @@ func clarificationEvent(ctx context.Context, tx *sql.Tx, c *clarification.Mutati
 		data, _ = json.Marshal(map[string]any{"name": role, "agent_id": agent, "input": input, "iteration": iteration, "clarification_id": c.ID})
 	}
 	// Use the existing durable sequence lock; checkpoint bytes are never events.
-	if _, err := tx.ExecContext(ctx, `SELECT pg_advisory_xact_lock(hashtext($1))`, c.RunID); err != nil {
+	if err := lockRunEvents(ctx, tx, c.RunID); err != nil {
 		return err
 	}
 	item := domain.RunEvent{ID: NewID("event"), RunID: c.RunID, ConversationID: c.ConversationID, StageID: c.StageID, TurnID: c.TurnID, Type: kind, SchemaVersion: 1, Timestamp: time.Now().UTC()}
 	if err := json.Unmarshal(data, &item.Payload); err != nil {
 		return err
 	}
-	err := tx.QueryRowContext(ctx, `INSERT INTO run_events(id,run_id,conversation_id,stage_id,turn_id,type,schema_version,sequence,payload,timestamp) VALUES($1,$2,$3,NULLIF($4,''),$5,$6,1,(SELECT COALESCE(MAX(sequence),0)+1 FROM run_events WHERE run_id=$2),$7,$8) RETURNING sequence`, item.ID, c.RunID, c.ConversationID, c.StageID, c.TurnID, kind, data, item.Timestamp).Scan(&item.Sequence)
-	if err == nil {
-		c.Events = append(c.Events, item)
-	}
-	return err
+	return appendInterruptEvent(ctx, tx, item, data, &c.Events)
 }
 
 func scanClarificationMutation(row scanner) (clarification.Mutation, error) {

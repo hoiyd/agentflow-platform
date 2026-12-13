@@ -1,9 +1,7 @@
 package httpapi
 
 import (
-	"encoding/json"
 	"errors"
-	"io"
 	"net/http"
 	"strconv"
 	"strings"
@@ -49,15 +47,7 @@ func (h *Handler) patchTaskState(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	var patch domain.TaskStatePatch
-	r.Body = http.MaxBytesReader(w, r.Body, maxTaskStatePatchBytes)
-	decoder := json.NewDecoder(r.Body)
-	decoder.DisallowUnknownFields()
-	if err := decoder.Decode(&patch); err != nil {
-		writeError(w, http.StatusBadRequest, "invalid task state patch")
-		return
-	}
-	if err := decoder.Decode(&struct{}{}); err != io.EOF {
-		writeError(w, http.StatusBadRequest, "invalid task state patch")
+	if !decodeCommand(w, r, maxTaskStatePatchBytes, &patch, "invalid task state patch") {
 		return
 	}
 	if rejectCredentialContent(w, r, patch) {

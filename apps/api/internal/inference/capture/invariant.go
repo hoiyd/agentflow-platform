@@ -1,7 +1,6 @@
 package capture
 
 import (
-	"encoding/json"
 	"errors"
 	"fmt"
 	"strings"
@@ -12,6 +11,17 @@ import (
 // ValidateReconstructability checks the durable relationships required to
 // explain and, for full captures, exactly rebuild model requests.
 func ValidateReconstructability(run domain.Run, records []domain.ModelRequestRecord, events []domain.RunEvent) error {
+	_, err := InspectRequests(run, records, events)
+	return err
+}
+
+// InspectRequests keeps the available evidence even when validation fails.
+func InspectRequests(run domain.Run, records []domain.ModelRequestRecord, events []domain.RunEvent) (map[string]domain.ContextManifest, error) {
+	manifests := manifestsByID(events)
+	return manifests, validateRequests(run, records, events, manifests)
+}
+
+func validateRequests(run domain.Run, records []domain.ModelRequestRecord, events []domain.RunEvent, manifests map[string]domain.ContextManifest) error {
 	if run.RuntimeSnapshot == nil {
 		return reconstructabilityFailure("model_request_snapshot_missing", "", "", "runtime snapshot is required")
 	}
@@ -19,7 +29,6 @@ func ValidateReconstructability(run domain.Run, records []domain.ModelRequestRec
 	if err != nil {
 		return err
 	}
-	manifests := manifestsByID(events)
 	eventRecords, err := preparedEventRecords(events)
 	if err != nil {
 		return err
@@ -50,7 +59,7 @@ func ValidateReconstructability(run domain.Run, records []domain.ModelRequestRec
 			if !exists {
 				return reconstructabilityFailure("model_request_manifest_missing", envelope.ID, "", fmt.Sprintf("model request %s references missing context manifest %s", envelope.ID, envelope.ContextManifestID))
 			}
-			if !sameTokenBreakdown(envelope.SourceTokenBreakdown, selectedTokenBreakdown(manifest)) {
+			if !SameTokenBreakdown(envelope.SourceTokenBreakdown, manifest.TokensBySource(true)) {
 				return reconstructabilityFailure("model_request_manifest_mismatch", envelope.ID, "", fmt.Sprintf("model request %s source token breakdown does not match context manifest", envelope.ID))
 			}
 		}
@@ -141,7 +150,7 @@ func preparedEventRecords(events []domain.RunEvent) (map[string]preparedEventRec
 		if _, exists := result[recordID]; exists {
 			return nil, reconstructabilityFailure("model_request_prepared_event_duplicate", recordID, item.ID, fmt.Sprintf("duplicate model request prepared event %s", recordID))
 		}
-		result[recordID] = preparedEventRecord{ModelCallID: modelCallID, Attempt: payloadInt(item.Payload["attempt"]), PayloadHash: payloadHash}
+		result[recordID] = preparedEventRecord{ModelCallID: modelCallID, Attempt: domain.EventInt(item.Payload["attempt"]), PayloadHash: payloadHash}
 	}
 	return result, nil
 }
@@ -160,17 +169,7 @@ func manifestsByID(events []domain.RunEvent) map[string]domain.ContextManifest {
 	return result
 }
 
-func selectedTokenBreakdown(manifest domain.ContextManifest) map[string]int {
-	result := map[string]int{}
-	for _, entry := range manifest.Entries {
-		if entry.Selected && entry.EstimatedTokens > 0 {
-			result[entry.Source] += entry.EstimatedTokens
-		}
-	}
-	return result
-}
-
-func sameTokenBreakdown(left, right map[string]int) bool {
+func SameTokenBreakdown(left, right map[string]int) bool {
 	if len(left) != len(right) {
 		return false
 	}
@@ -183,29 +182,9 @@ func sameTokenBreakdown(left, right map[string]int) bool {
 }
 
 func decodeManifest(value any) (domain.ContextManifest, bool) {
-	encoded, err := json.Marshal(value)
-	if err != nil {
-		return domain.ContextManifest{}, false
-	}
 	var manifest domain.ContextManifest
-	if err := json.Unmarshal(encoded, &manifest); err != nil {
+	if domain.DecodeEventValue(value, &manifest) != nil {
 		return domain.ContextManifest{}, false
 	}
 	return manifest, true
-}
-
-func payloadInt(value any) int {
-	switch typed := value.(type) {
-	case int:
-		return typed
-	case int64:
-		return int(typed)
-	case float64:
-		return int(typed)
-	case json.Number:
-		parsed, _ := typed.Int64()
-		return int(parsed)
-	default:
-		return 0
-	}
 }

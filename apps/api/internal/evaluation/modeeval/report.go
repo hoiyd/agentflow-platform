@@ -8,24 +8,13 @@ import (
 
 	"agentflow-platform/apps/api/internal/domain"
 	"agentflow-platform/apps/api/internal/evaluation/evalreport"
+	"agentflow-platform/apps/api/internal/evaluation/runtimehost"
 )
 
 type Options struct {
-	DatasetPath           string `json:"-"`
-	DatabaseURL           string `json:"-"`
-	BaseURL               string `json:"base_url"`
-	Model                 string `json:"model"`
-	CredentialEnvironment string `json:"credential_environment"`
-	EvidenceMode          string `json:"evidence_mode"`
-	Trials                int    `json:"trials"`
-	MaxRequests           int    `json:"max_model_requests"`
-	MaxTokens             int    `json:"max_total_tokens"`
-	SampleCalls           int    `json:"sample_max_model_calls"`
-	SampleTokens          int    `json:"sample_max_tokens"`
-	TimeoutMS             int64  `json:"sample_timeout_ms"`
-	SuiteTimeoutMS        int64  `json:"suite_timeout_ms"`
-	ApprovalPolicy        string `json:"approval_policy"`
-	Revision              string `json:"-"`
+	runtimehost.Options
+	DatasetPath    string `json:"-"`
+	ApprovalPolicy string `json:"approval_policy"`
 }
 
 type Approval struct {

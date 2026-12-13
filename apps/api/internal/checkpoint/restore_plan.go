@@ -9,8 +9,10 @@ import (
 )
 
 type stageRestore struct {
-	checkpoint domain.StageCheckpoint
-	terminal   *domain.RunEvent
+	checkpoint      domain.StageCheckpoint
+	terminal        *domain.RunEvent
+	committedEffect bool
+	uncertainEffect bool
 }
 
 // ValidateResume makes the same decisions as RestoreRun without recording facts
@@ -40,54 +42,65 @@ func (p *InternalProvider) planRestore(run domain.Run) ([]stageRestore, error) {
 	if err != nil {
 		return nil, err
 	}
-	byStage := make(map[string][]domain.ToolEffectRecord)
-	for _, effect := range effects {
-		byStage[effect.StageID] = append(byStage[effect.StageID], effect)
+	// One checkpoint per Stage. Match only the first terminal after its cursor.
+	plan := make([]stageRestore, len(checkpoints))
+	byStage := make(map[string]*stageRestore, len(plan))
+	for i, item := range checkpoints {
+		plan[i].checkpoint = item
+		byStage[item.StageID] = &plan[i]
 	}
-	plan := make([]stageRestore, 0, len(checkpoints))
-	for _, item := range checkpoints {
+	for i := range events {
+		event := &events[i]
+		action := byStage[event.StageID]
+		if action == nil || action.terminal != nil || !isStageTerminal(event.Type) || event.Sequence <= action.checkpoint.EventCursor {
+			continue
+		}
+		if status := action.checkpoint.Status; status == domain.CheckpointPrepared || status == domain.CheckpointExecuting {
+			action.terminal = event
+		}
+	}
+	for _, effect := range effects {
+		action := byStage[effect.StageID]
+		if action == nil || effect.Status == domain.ToolEffectCompensated {
+			continue
+		}
+		if effect.Status == domain.ToolEffectCommitted {
+			action.committedEffect = true
+		} else {
+			action.uncertainEffect = true
+		}
+	}
+	for _, action := range plan {
+		item := action.checkpoint
 		if item.Provider != InternalStateProvider || item.RuntimeSnapshotHash != snapshotHash || item.ToolDefinitionsHash != toolHash {
 			return nil, fmt.Errorf("%w: stage %s", ErrCheckpointStale, item.StageID)
 		}
-		action, err := planStageRestore(item, events, byStage[item.StageID])
-		if err != nil {
+		if err := action.validateEffects(); err != nil {
 			return nil, err
 		}
-		plan = append(plan, action)
 	}
 	return plan, nil
 }
 
-func planStageRestore(item domain.StageCheckpoint, events []domain.RunEvent, effects []domain.ToolEffectRecord) (stageRestore, error) {
-	action := stageRestore{checkpoint: item}
-	status := item.Status
-	if status == domain.CheckpointPrepared || status == domain.CheckpointExecuting {
-		if terminal, ok := stageTerminalAfter(events, item.StageID, item.EventCursor); ok {
-			action.terminal = &terminal
-			status = domain.CheckpointNeedsReconciliation
-			if terminal.Type == domain.EventStageCompleted {
-				status = domain.CheckpointCommitted
-			}
-			if status == domain.CheckpointCommitted && hasUncertainEffect(effects) {
-				return action, fmt.Errorf("%w: stage %s completed with an uncertain tool effect", ErrNeedsReconciliation, item.StageID)
-			}
+func (a stageRestore) validateEffects() error {
+	id, status := a.checkpoint.StageID, a.checkpoint.Status
+	if a.terminal != nil && a.terminal.Type == domain.EventStageCompleted {
+		if a.uncertainEffect {
+			return fmt.Errorf("%w: stage %s completed with an uncertain tool effect", ErrNeedsReconciliation, id)
 		}
+		return nil
 	}
-	if status != domain.CheckpointCommitted {
-		for _, effect := range effects {
-			if effect.Status == domain.ToolEffectCommitted {
-				return action, fmt.Errorf("%w: unfinished stage %s has a committed external effect; automatic stage recreation is unsafe", ErrNeedsReconciliation, item.StageID)
-			}
-		}
+	if status != domain.CheckpointCommitted && a.committedEffect {
+		return fmt.Errorf("%w: unfinished stage %s has a committed external effect; automatic stage recreation is unsafe", ErrNeedsReconciliation, id)
 	}
 	switch status {
 	case domain.CheckpointCommitted, domain.CheckpointCompensated:
 	case domain.CheckpointPrepared, domain.CheckpointExecuting, domain.CheckpointNeedsReconciliation:
-		if hasUncertainEffect(effects) {
-			return action, fmt.Errorf("%w: stage %s has an uncertain tool effect", ErrNeedsReconciliation, item.StageID)
+		if a.uncertainEffect {
+			return fmt.Errorf("%w: stage %s has an uncertain tool effect", ErrNeedsReconciliation, id)
 		}
 	default:
-		return action, fmt.Errorf("unknown checkpoint status %q", status)
+		return fmt.Errorf("unknown checkpoint status %q", status)
 	}
-	return action, nil
+	return nil
 }

@@ -11,76 +11,65 @@ import (
 )
 
 func (r *Runtime) ResumeRecoverableCollaboration(ctx context.Context, runID string) (<-chan domain.RunEvent, <-chan error) {
-	return streamRunEvents(func(events chan<- domain.RunEvent, errs chan<- error) {
-		run, ok, err := r.store.GetRun(strings.TrimSpace(runID))
-		if err != nil {
-			errs <- rejectRecovery(err)
-			return
-		}
-		if !ok {
-			errs <- rejectRecovery(store.ErrNotFound("run"))
-			return
-		}
-		if run.Status != domain.RunFailedRecoverable {
-			errs <- rejectRecovery(errors.New("run is not recoverable"))
-			return
-		}
-		executionCtx, releaseCancellation := r.bindRunCancellation(ctx, run.ID)
-		defer releaseCancellation()
-		restored, err := r.restoreRuntime(run)
-		if err != nil {
-			errs <- rejectRecovery(err)
-			return
-		}
-		if restored.mode != ChatModeMultiAgent {
-			errs <- rejectRecovery(fmt.Errorf("run %s uses %q mode, not %q", run.ID, restored.mode, ChatModeMultiAgent))
-			return
-		}
-		if err := r.checkpoints.ValidateResume(executionCtx, run); err != nil {
-			errs <- rejectRecovery(fmt.Errorf("restore durable checkpoints: %w", err))
-			return
-		}
-		steps, err := r.store.ListCollaborationSteps(run.ID)
-		if err != nil {
-			errs <- rejectRecovery(err)
-			return
-		}
-		planner, found := latestCompletedCollaborationStep(steps, "planner")
-		if !found {
-			errs <- rejectRecovery(errors.New("completed planner step not found"))
-			return
-		}
-		router, found := latestCompletedCollaborationStep(steps, "router")
-		task, err := r.taskWithClarifications(run.ID, planner.Input)
-		if err != nil {
-			errs <- rejectRecovery(err)
-			return
-		}
-		if !found {
-			errs <- rejectRecovery(errors.New("completed router step not found; recover from the plan approval boundary"))
-			return
-		}
-		workerAgent, found := findAgentByID(restored.candidateAgents, router.AgentID)
-		if !found {
-			errs <- rejectRecovery(errors.New("frozen routed worker not found"))
-			return
-		}
-		reason, err := r.persistedSelectionReason(run.ID, router)
-		if err != nil {
-			errs <- rejectRecovery(err)
-			return
-		}
-		run, err = r.restoreRecoverableRun(executionCtx, run)
-		if err != nil {
-			errs <- err
-			return
-		}
-		events <- liveRunEvent(run)
-		prepared := PreparedCollaborationRun{WorkerAgent: workerAgent, Run: run}
-		if err := r.runCollaborationTail(executionCtx, events, prepared, restored.catalog, task, planner.Output, reason, steps); err != nil {
-			errs <- err
-		}
+	return streamRunEvents(func(events chan<- domain.RunEvent) error {
+		return r.resumeRecoverableCollaboration(ctx, runID, events)
 	})
+}
+
+func (r *Runtime) resumeRecoverableCollaboration(ctx context.Context, runID string, events chan<- domain.RunEvent) error {
+	run, ok, err := r.store.GetRun(strings.TrimSpace(runID))
+	if err != nil {
+		return rejectRecovery(err)
+	}
+	if !ok {
+		return rejectRecovery(store.ErrNotFound("run"))
+	}
+	if run.Status != domain.RunFailedRecoverable {
+		return rejectRecovery(errors.New("run is not recoverable"))
+	}
+	executionCtx, releaseCancellation := r.bindRunCancellation(ctx, run.ID)
+	defer releaseCancellation()
+	restored, err := r.restoreRuntime(run)
+	if err != nil {
+		return rejectRecovery(err)
+	}
+	if restored.mode != ChatModeMultiAgent {
+		return rejectRecovery(fmt.Errorf("run %s uses %q mode, not %q", run.ID, restored.mode, ChatModeMultiAgent))
+	}
+	if err := r.checkpoints.ValidateResume(executionCtx, run); err != nil {
+		return rejectRecovery(fmt.Errorf("restore durable checkpoints: %w", err))
+	}
+	steps, err := r.store.ListCollaborationSteps(run.ID)
+	if err != nil {
+		return rejectRecovery(err)
+	}
+	planner, found := latestCompletedCollaborationStep(steps, "planner")
+	if !found {
+		return rejectRecovery(errors.New("completed planner step not found"))
+	}
+	router, found := latestCompletedCollaborationStep(steps, "router")
+	task, err := r.taskWithClarifications(run.ID, planner.Input)
+	if err != nil {
+		return rejectRecovery(err)
+	}
+	if !found {
+		return rejectRecovery(errors.New("completed router step not found; recover from the plan approval boundary"))
+	}
+	workerAgent, found := findAgentByID(restored.candidateAgents, router.AgentID)
+	if !found {
+		return rejectRecovery(errors.New("frozen routed worker not found"))
+	}
+	reason, err := r.persistedSelectionReason(run.ID, router)
+	if err != nil {
+		return rejectRecovery(err)
+	}
+	run, err = r.restoreRecoverableRun(executionCtx, run)
+	if err != nil {
+		return err
+	}
+	events <- liveRunEvent(run)
+	prepared := PreparedCollaborationRun{WorkerAgent: workerAgent, Run: run}
+	return r.runCollaborationTail(executionCtx, events, prepared, restored.catalog, task, planner.Output, reason, steps)
 }
 
 func (r *Runtime) persistedSelectionReason(runID string, router domain.CollaborationStep) (string, error) {

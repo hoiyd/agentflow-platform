@@ -1,5 +1,5 @@
 import type { components } from "./api-contract.gen";
-import { apiArray, apiObject, apiVoid } from "./api-client";
+import { apiArray, apiObject, apiVoid, jsonRequest } from "./api-client";
 
 export type MCPConnection = components["schemas"]["MCPConnection"];
 export type MCPConnectionInput = components["schemas"]["MCPConnectionRequest"];
@@ -10,7 +10,7 @@ export function listMCPConnections(signal?: AbortSignal): Promise<MCPConnection[
 }
 export function saveMCPConnection(id: string, input: MCPConnectionInput): Promise<MCPConnection> {
   return apiObject<MCPConnection>(id ? `${base}/${encodeURIComponent(id)}` : base,
-    { method: id ? "PATCH" : "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(input) },
+    jsonRequest(id ? "PATCH" : "POST", input),
     { errorMessage: "Failed to save MCP connection" }, "MCP connection");
 }
 export function testMCPConnection(id: string): Promise<MCPConnection> {

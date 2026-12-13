@@ -2,20 +2,23 @@ package contexteval
 
 import (
 	"agentflow-platform/apps/api/internal/evaluation/evalreport"
+	"cmp"
 	"crypto/sha256"
 	"encoding/hex"
 	"sort"
 	"strings"
 )
 
-func summarize(samples []Sample) Summary {
+func summarize(samples []Sample) (Summary, evalreport.Gate) {
 	result := Summary{Samples: len(samples), SourceTokens: map[string]int{}}
+	failures := []string{}
 	completed := 0
 	for _, sample := range samples {
 		if sample.Classification == ClassificationGating {
 			result.GatingSamples++
 			if !sample.Passed || (sample.Status != "completed" && sample.Status != "expected_error") {
-				result.GatingFailures++
+				reason := cmp.Or(sample.FailureReason, sample.ErrorCode, sample.Status)
+				failures = append(failures, sample.CaseID+": "+reason)
 			}
 		}
 		switch sample.Status {
@@ -61,7 +64,8 @@ func summarize(samples []Sample) Summary {
 		result.MeanIrrelevantRatio /= float64(completed)
 	}
 	result.PrefixSetHash = prefixSetHash(samples)
-	return result
+	result.GatingFailures = len(failures)
+	return result, evalreport.DatasetGate(result.GatingSamples, failures)
 }
 
 func prefixSetHash(samples []Sample) string {
@@ -74,31 +78,4 @@ func prefixSetHash(samples []Sample) string {
 	sort.Strings(items)
 	sum := sha256.Sum256([]byte(strings.Join(items, "\n")))
 	return hex.EncodeToString(sum[:])
-}
-
-func gate(samples []Sample) evalreport.Gate {
-	result := evalreport.Gate{Passed: true, Reasons: []string{}}
-	for _, sample := range samples {
-		if sample.Classification != ClassificationGating {
-			continue
-		}
-		result.BlockingSamples++
-		if !sample.Passed || (sample.Status != "completed" && sample.Status != "expected_error") {
-			result.Passed = false
-			result.BlockingFailures++
-			reason := sample.FailureReason
-			if reason == "" {
-				reason = sample.ErrorCode
-			}
-			if reason == "" {
-				reason = sample.Status
-			}
-			result.Reasons = append(result.Reasons, sample.CaseID+": "+reason)
-		}
-	}
-	if result.BlockingSamples == 0 {
-		result.Passed = false
-		result.Reasons = append(result.Reasons, "dataset contains no gating samples")
-	}
-	return result
 }

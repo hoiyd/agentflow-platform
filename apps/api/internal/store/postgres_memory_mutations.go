@@ -9,7 +9,6 @@ import (
 	"agentflow-platform/apps/api/internal/domain"
 )
 
-const memoryColumns = `id,workspace_id,user_id,project_id,conversation_id,run_id,source_message_id,kind,content,metadata,created_at,updated_at,version,deleted_at`
 const memoryChangeColumns = `workspace_id,memory_id,operation_id,command_hash,action,previous_version,version,source_message_id,actor,reason,created_at`
 
 // The source fence must cover candidate creation as well as materialization.
@@ -32,30 +31,18 @@ func (s *PostgresStore) GetMemoryDetail(workspaceID, id string) (domain.MemoryDe
 		return domain.MemoryDetail{}, err
 	}
 	defer tx.Rollback()
-	item, err := scanMemory(tx.QueryRow(`SELECT `+memoryColumns+` FROM memories WHERE workspace_id=$1 AND id=$2`, NormalizeWorkspaceID(workspaceID), id))
+	item, err := scanMemory(tx.QueryRow(`SELECT `+memoryColumns+` FROM memories m WHERE workspace_id=$1 AND id=$2`, NormalizeWorkspaceID(workspaceID), id))
 	if errors.Is(err, sql.ErrNoRows) {
 		return domain.MemoryDetail{}, ErrMemoryMissing
 	}
 	if err != nil {
 		return domain.MemoryDetail{}, err
 	}
-	rows, err := tx.Query(`SELECT `+memoryChangeColumns+` FROM memory_changes WHERE workspace_id=$1 AND memory_id=$2 ORDER BY version DESC LIMIT 100`, item.WorkspaceID, id)
+	changes, err := queryRows(tx, scanMemoryChange, `SELECT `+memoryChangeColumns+` FROM memory_changes WHERE workspace_id=$1 AND memory_id=$2 ORDER BY version DESC LIMIT 100`, item.WorkspaceID, id)
 	if err != nil {
 		return domain.MemoryDetail{}, err
 	}
-	defer rows.Close()
-	detail := domain.MemoryDetail{Memory: item, Changes: []domain.MemoryChange{}}
-	for rows.Next() {
-		change, err := scanMemoryChange(rows)
-		if err != nil {
-			return domain.MemoryDetail{}, err
-		}
-		detail.Changes = append(detail.Changes, change)
-	}
-	if err := rows.Err(); err != nil {
-		return domain.MemoryDetail{}, err
-	}
-	return detail, tx.Commit()
+	return domain.MemoryDetail{Memory: item, Changes: changes}, tx.Commit()
 }
 
 func (s *PostgresStore) FindMemoryChange(workspaceID, operationID string) (*domain.MemoryChange, error) {
@@ -80,7 +67,7 @@ func (s *PostgresStore) MutateMemory(workspaceID, id string, command domain.Memo
 		return domain.MemoryMutationResult{}, err
 	}
 	defer tx.Rollback()
-	current, err := scanMemory(tx.QueryRow(`SELECT `+memoryColumns+` FROM memories WHERE workspace_id=$1 AND id=$2 FOR UPDATE`, workspaceID, id))
+	current, err := scanMemory(tx.QueryRow(`SELECT `+memoryColumns+` FROM memories m WHERE workspace_id=$1 AND id=$2 FOR UPDATE`, workspaceID, id))
 	if errors.Is(err, sql.ErrNoRows) {
 		return domain.MemoryMutationResult{}, ErrMemoryMissing
 	}

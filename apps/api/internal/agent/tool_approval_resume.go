@@ -12,10 +12,8 @@ import (
 )
 
 func (r *Runtime) ResumeToolApproval(ctx context.Context, owner, workspace, runID, id string) (<-chan domain.RunEvent, <-chan error) {
-	return streamRunEvents(func(events chan<- domain.RunEvent, errs chan<- error) {
-		if err := r.resumeToolApproval(ctx, owner, workspace, runID, id, events); err != nil {
-			errs <- err
-		}
+	return streamRunEvents(func(events chan<- domain.RunEvent) error {
+		return r.resumeToolApproval(ctx, owner, workspace, runID, id, events)
 	})
 }
 

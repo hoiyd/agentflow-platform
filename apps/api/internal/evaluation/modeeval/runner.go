@@ -3,27 +3,16 @@ package modeeval
 import (
 	"context"
 	"errors"
-	"net/url"
 	"slices"
-	"strings"
 	"time"
 
-	"agentflow-platform/apps/api/internal/credential"
 	"agentflow-platform/apps/api/internal/evaluation/evalreport"
 )
 
 // Run has explicit live authorization at the CLI. It always uses a fresh
 // database and the canonical app composition, never an operator's existing data.
 func Run(ctx context.Context, opts Options) (report Report, err error) {
-	u, e := url.Parse(opts.BaseURL)
-	if e != nil || u.Host == "" || (u.Scheme != "http" && u.Scheme != "https") ||
-		u.User != nil || u.RawQuery != "" || u.Fragment != "" ||
-		strings.TrimSpace(opts.Model) == "" || strings.ContainsAny(opts.Model, "\r\n") ||
-		!credential.FromEnvironment(opts.CredentialEnvironment).Available() ||
-		opts.Trials < 1 || opts.Trials > 20 || opts.MaxRequests < 1 || opts.MaxTokens < 1 ||
-		opts.SampleCalls < 1 || opts.SampleTokens < 1 || opts.SampleTokens > opts.MaxTokens ||
-		opts.TimeoutMS < 10 || opts.TimeoutMS > 300000 ||
-		opts.SuiteTimeoutMS < opts.TimeoutMS || opts.SuiteTimeoutMS > 600000 ||
+	if opts.ModelTarget() == nil || !opts.ValidSuiteBudget() ||
 		!slices.Contains([]string{"approve", "edit", "reject"}, opts.ApprovalPolicy) ||
 		!slices.Contains([]string{"live_model", "deterministic_http_fixture"}, opts.EvidenceMode) {
 		return report, errors.New("require safe target, credential, 1-20 trials, positive shared and per-Run budgets, bounded deadlines and explicit approval/evidence policy")
@@ -38,13 +27,7 @@ func Run(ctx context.Context, opts Options) (report Report, err error) {
 	if err != nil {
 		return report, err
 	}
-	defer func() {
-		if cleanupErr := h.Close(); cleanupErr != nil {
-			report.Gate.Passed = false
-			report.Gate.Reasons = append(report.Gate.Reasons, "evaluation_cleanup_failed")
-			err = errors.Join(err, cleanupErr)
-		}
-	}()
+	defer h.CloseReport(&report.Gate, &err, "evaluation_cleanup_failed")
 	report = Report{
 		Identity: evalreport.Identity{
 			ReportFormat: evalreport.Format, EvaluationKind: "orchestration_ablation",
@@ -69,11 +52,8 @@ func Run(ctx context.Context, opts Options) (report Report, err error) {
 		modes = append(modes[offset:], modes[:offset]...)
 		for _, mode := range modes {
 			s := Sample{Trial: trial, Mode: mode, Status: "not_evaluated", Findings: []string{}, Approvals: []Approval{}, StageMS: map[string]int64{}}
-			if stop == "" && ctx.Err() != nil {
-				stop = "canceled"
-			}
-			if stop == "" && (h.Requests() >= opts.MaxRequests || opts.MaxTokens-report.TotalTokens < opts.SampleTokens) {
-				stop = "suite_budget_exhausted"
+			if stop == "" {
+				stop = opts.StopReason(ctx, h.Requests(), report.TotalTokens, "canceled")
 			}
 			if stop != "" {
 				s.StopReason = stop

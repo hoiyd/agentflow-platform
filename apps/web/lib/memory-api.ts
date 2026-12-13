@@ -1,4 +1,4 @@
-import { apiArray, apiObject } from "./api-client.ts";
+import { apiArray, apiObject, jsonRequest } from "./api-client.ts";
 import type { components } from "./api-contract.gen.ts";
 
 type MemorySchemas = components["schemas"];
@@ -11,11 +11,7 @@ export type SearchMemoriesInput = MemorySchemas["MemorySearchRequest"];
 export async function createMemory(input: CreateMemoryInput): Promise<MemoryInfo> {
   return apiObject<MemoryInfo>(
     "/api/memories",
-    {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify(input)
-    },
+    jsonRequest("POST", input),
     { errorMessage: "Failed to save memory" },
     "memory"
   );
@@ -24,11 +20,7 @@ export async function createMemory(input: CreateMemoryInput): Promise<MemoryInfo
 export async function searchMemories(input: SearchMemoriesInput): Promise<RetrievedMemory[]> {
   return apiArray<RetrievedMemory>(
     "/api/memories/search",
-    {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify(input)
-    },
+    jsonRequest("POST", input),
     { errorMessage: "Failed to search memories" }
   );
 }
@@ -45,7 +37,6 @@ export async function getMemory(id: string): Promise<MemoryDetail> {
 }
 
 export function mutateMemory(id: string, command: MemoryMutation): Promise<MemoryMutationResult> {
-  return apiObject<MemoryMutationResult>(`/api/memories/${encodeURIComponent(id)}/mutations`, {
-    method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(command)
-  }, { errorMessage: "Failed to update memory", includeErrorBody: true }, "memory mutation");
+  return apiObject<MemoryMutationResult>(`/api/memories/${encodeURIComponent(id)}/mutations`, jsonRequest("POST", command),
+    { errorMessage: "Failed to update memory", includeErrorBody: true }, "memory mutation");
 }

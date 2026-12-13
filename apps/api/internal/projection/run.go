@@ -1,7 +1,6 @@
 package projection
 
 import (
-	"encoding/json"
 	"sort"
 
 	"agentflow-platform/apps/api/internal/domain"
@@ -137,9 +136,9 @@ func BuildRunTraceSummary(run domain.Run, events []domain.RunEvent) domain.RunTr
 		switch item.Type {
 		case domain.EventModelCompleted:
 			summary.LLMCalls++
-			summary.PromptTokens += intPayload(item.Payload, "prompt_tokens")
-			summary.CompletionTokens += intPayload(item.Payload, "completion_tokens")
-			summary.TotalTokens += intPayload(item.Payload, "total_tokens")
+			summary.PromptTokens += domain.EventInt(item.Payload["prompt_tokens"])
+			summary.CompletionTokens += domain.EventInt(item.Payload["completion_tokens"])
+			summary.TotalTokens += domain.EventInt(item.Payload["total_tokens"])
 			if boolPayload(item.Payload, "token_usage_estimated") {
 				summary.TokenUsageEstimated = true
 			}
@@ -197,22 +196,6 @@ func modelCallID(item domain.RunEvent) string {
 func stringPayload(payload map[string]any, key string) string {
 	value, _ := payload[key].(string)
 	return value
-}
-
-func intPayload(payload map[string]any, key string) int {
-	switch value := payload[key].(type) {
-	case int:
-		return value
-	case int64:
-		return int(value)
-	case float64:
-		return int(value)
-	case json.Number:
-		i, _ := value.Int64()
-		return int(i)
-	default:
-		return 0
-	}
 }
 
 func boolPayload(payload map[string]any, key string) bool {

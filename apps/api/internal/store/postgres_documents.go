@@ -115,116 +115,36 @@ func getDocumentBySourceTx(tx *sql.Tx, workspaceID, sourceKey string) (domain.Do
 
 type documentQueryer interface{ QueryRow(string, ...any) *sql.Row }
 
+const documentSelect = `SELECT ` + documentColumns + `, COUNT(DISTINCT c.id), COUNT(e.chunk_id)
+	FROM documents d
+	LEFT JOIN document_chunks c ON c.document_id = d.id
+	LEFT JOIN document_chunk_embeddings e ON e.chunk_id = c.id`
+
 func getDocumentBySource(db documentQueryer, workspaceID, sourceKey string) (domain.Document, bool, error) {
-	row := db.QueryRow(`
-		SELECT d.id, d.workspace_id, d.source_key, d.title, d.version, d.content_hash,
-			d.chunker_version, d.embedding_provider, d.embedding_model, d.embedding_dimensions,
-			d.source_type, d.source_uri, d.mime_type, d.metadata, d.created_at, d.updated_at, d.metadata_schema_version, d.lifecycle,
-			COUNT(DISTINCT c.id), COUNT(e.chunk_id)
-		FROM documents d
-		LEFT JOIN document_chunks c ON c.document_id = d.id
-		LEFT JOIN document_chunk_embeddings e ON e.chunk_id = c.id
-		WHERE d.workspace_id = $1 AND d.source_key = $2
-		GROUP BY d.id`, workspaceID, sourceKey)
-	document, err := scanDocument(row)
-	if errors.Is(err, sql.ErrNoRows) {
-		return domain.Document{}, false, nil
-	}
-	return document, err == nil, err
+	return optionalRow(scanDocument(db.QueryRow(documentSelect+`
+		WHERE d.workspace_id = $1 AND d.source_key = $2 GROUP BY d.id`, workspaceID, sourceKey)))
 }
 
 func (s *PostgresStore) ListDocumentsByWorkspace(workspaceID string) ([]domain.Document, error) {
-	rows, err := s.db.Query(`
-		SELECT d.id, d.workspace_id, d.source_key, d.title, d.version, d.content_hash,
-			d.chunker_version, d.embedding_provider, d.embedding_model, d.embedding_dimensions,
-			d.source_type, d.source_uri, d.mime_type, d.metadata, d.created_at, d.updated_at, d.metadata_schema_version, d.lifecycle,
-			COUNT(DISTINCT c.id), COUNT(e.chunk_id)
-		FROM documents d
-		LEFT JOIN document_chunks c ON c.document_id = d.id
-		LEFT JOIN document_chunk_embeddings e ON e.chunk_id = c.id
+	return queryRows(s.db, scanDocument, documentSelect+`
 		WHERE d.workspace_id = $1 GROUP BY d.id ORDER BY d.created_at DESC`, NormalizeWorkspaceID(workspaceID))
-	if err != nil {
-		return nil, err
-	}
-	return collectRows(rows, scanDocument)
 }
 
 func (s *PostgresStore) ListDocumentIndexIdentities(workspaceID string) ([]domain.DocumentIndexIdentity, error) {
 	predicate, _ := eligibility.Compile(nil)
 	args := []any{NormalizeWorkspaceID(workspaceID)}
 	where := predicate.SQL(&args)
-	rows, err := s.db.Query(`
-		SELECT DISTINCT chunker_version, embedding_provider, embedding_model, embedding_dimensions
-		FROM documents d
-		WHERE workspace_id = $1 AND `+where, args...)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	items := []domain.DocumentIndexIdentity{}
-	for rows.Next() {
+	return queryRows(s.db, func(row scanner) (domain.DocumentIndexIdentity, error) {
 		var identity domain.DocumentIndexIdentity
-		if err := rows.Scan(&identity.ChunkerVersion, &identity.EmbeddingProvider, &identity.EmbeddingModel, &identity.EmbeddingDimensions); err != nil {
-			return nil, err
-		}
-		items = append(items, identity)
-	}
-	return items, rows.Err()
-}
-
-func (s *PostgresStore) GetDocument(id string) (domain.Document, []domain.DocumentChunk, bool, error) {
-	row := s.db.QueryRow(`
-		SELECT d.id, d.workspace_id, d.source_key, d.title, d.version, d.content_hash,
-			d.chunker_version, d.embedding_provider, d.embedding_model, d.embedding_dimensions,
-			d.source_type, d.source_uri, d.mime_type, d.metadata, d.created_at, d.updated_at, d.metadata_schema_version, d.lifecycle,
-			COUNT(DISTINCT c.id) AS chunk_count,
-			COUNT(e.chunk_id) AS embedding_count
-		FROM documents d
-		LEFT JOIN document_chunks c ON c.document_id = d.id
-		LEFT JOIN document_chunk_embeddings e ON e.chunk_id = c.id
-		WHERE d.id = $1
-		GROUP BY d.id`, strings.TrimSpace(id))
-	document, err := scanDocument(row)
-	if errors.Is(err, sql.ErrNoRows) {
-		return domain.Document{}, nil, false, nil
-	}
-	if err != nil {
-		return domain.Document{}, nil, false, err
-	}
-
-	rows, err := s.db.Query(`
-		SELECT id, document_id, parent_id, section_path, start_offset, end_offset, document_version, content_hash, chunk_index, content, token_count, metadata, created_at
-		FROM document_chunks
-		WHERE document_id = $1
-		ORDER BY chunk_index ASC`, document.ID)
-	if err != nil {
-		return domain.Document{}, nil, false, err
-	}
-	defer rows.Close()
-
-	chunks := []domain.DocumentChunk{}
-	for rows.Next() {
-		chunk, err := scanDocumentChunk(rows)
-		if err != nil {
-			return domain.Document{}, nil, false, err
-		}
-		chunks = append(chunks, chunk)
-	}
-	return document, chunks, true, rows.Err()
+		err := row.Scan(&identity.ChunkerVersion, &identity.EmbeddingProvider, &identity.EmbeddingModel, &identity.EmbeddingDimensions)
+		return identity, err
+	}, `SELECT DISTINCT chunker_version, embedding_provider, embedding_model, embedding_dimensions
+		FROM documents d WHERE workspace_id = $1 AND `+where, args...)
 }
 
 func (s *PostgresStore) GetDocumentInWorkspace(workspaceID string, id string) (domain.Document, []domain.DocumentChunk, bool, error) {
-	row := s.db.QueryRow(`
-		SELECT d.id, d.workspace_id, d.source_key, d.title, d.version, d.content_hash,
-			d.chunker_version, d.embedding_provider, d.embedding_model, d.embedding_dimensions,
-			d.source_type, d.source_uri, d.mime_type, d.metadata, d.created_at, d.updated_at, d.metadata_schema_version, d.lifecycle,
-			COUNT(DISTINCT c.id) AS chunk_count,
-			COUNT(e.chunk_id) AS embedding_count
-		FROM documents d
-		LEFT JOIN document_chunks c ON c.document_id = d.id
-		LEFT JOIN document_chunk_embeddings e ON e.chunk_id = c.id
-		WHERE d.id = $1 AND d.workspace_id = $2
-		GROUP BY d.id`, strings.TrimSpace(id), NormalizeWorkspaceID(workspaceID))
+	row := s.db.QueryRow(documentSelect+`
+		WHERE d.id = $1 AND d.workspace_id = $2 GROUP BY d.id`, strings.TrimSpace(id), NormalizeWorkspaceID(workspaceID))
 	document, err := scanDocument(row)
 	if errors.Is(err, sql.ErrNoRows) {
 		return domain.Document{}, nil, false, nil
@@ -233,40 +153,16 @@ func (s *PostgresStore) GetDocumentInWorkspace(workspaceID string, id string) (d
 		return domain.Document{}, nil, false, err
 	}
 
-	rows, err := s.db.Query(`
-		SELECT c.id, c.document_id, c.parent_id, c.section_path, c.start_offset, c.end_offset, c.document_version, c.content_hash, c.chunk_index, c.content, c.token_count, c.metadata, c.created_at
+	chunks, err := queryRows(s.db, scanDocumentChunk, `
+		SELECT `+documentChunkColumns+`
 		FROM document_chunks c
 		JOIN documents d ON d.id = c.document_id
 		WHERE c.document_id = $1 AND d.workspace_id = $2
 		ORDER BY c.chunk_index ASC`, document.ID, document.WorkspaceID)
-	if err != nil {
+	if chunks == nil && err != nil {
 		return domain.Document{}, nil, false, err
 	}
-	defer rows.Close()
-	chunks := []domain.DocumentChunk{}
-	for rows.Next() {
-		chunk, scanErr := scanDocumentChunk(rows)
-		if scanErr != nil {
-			return domain.Document{}, nil, false, scanErr
-		}
-		chunks = append(chunks, chunk)
-	}
-	return document, chunks, true, rows.Err()
-}
-
-func (s *PostgresStore) DeleteDocument(id string) error {
-	result, err := s.db.Exec(`DELETE FROM documents WHERE id = $1`, strings.TrimSpace(id))
-	if err != nil {
-		return err
-	}
-	deleted, err := result.RowsAffected()
-	if err != nil {
-		return err
-	}
-	if deleted == 0 {
-		return ErrNotFound("document")
-	}
-	return nil
+	return document, chunks, true, err
 }
 
 func (s *PostgresStore) DeleteDocumentInWorkspace(workspaceID string, id string) error {

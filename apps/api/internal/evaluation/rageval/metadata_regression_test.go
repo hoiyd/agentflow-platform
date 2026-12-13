@@ -69,7 +69,7 @@ func TestMetadataMetricDenominatorsKeepFailures(t *testing.T) {
 	if err := json.Unmarshal([]byte(data), &samples); err != nil {
 		t.Fatal(err)
 	}
-	summary := summarize(samples)
+	summary, _ := summarize(samples)
 	if summary.EligibleSourceRecall == nil || *summary.EligibleSourceRecall != 1.0/3 || summary.ContextLeakCount != 1 || summary.NotEvaluated != 1 || summary.Failed != 1 || summary.NoAnswerRecall == nil || *summary.NoAnswerRecall != 0 {
 		t.Fatalf("incorrect denominators: %+v", summary)
 	}

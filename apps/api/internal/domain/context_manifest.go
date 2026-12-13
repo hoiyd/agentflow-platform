@@ -43,3 +43,13 @@ type ContextManifest struct {
 	Entries              []ContextManifestEntry `json:"entries"`
 	CreatedAt            time.Time              `json:"created_at"`
 }
+
+func (m ContextManifest) TokensBySource(selected bool) map[string]int {
+	result := map[string]int{}
+	for _, entry := range m.Entries {
+		if entry.Selected == selected && entry.EstimatedTokens > 0 {
+			result[entry.Source] += entry.EstimatedTokens
+		}
+	}
+	return result
+}

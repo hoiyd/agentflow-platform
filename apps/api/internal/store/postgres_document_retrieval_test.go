@@ -28,7 +28,7 @@ func TestPostgresStoreLexicalRecall(t *testing.T) {
 	if err != nil {
 		t.Fatalf("create document: %v", err)
 	}
-	t.Cleanup(func() { _ = store.DeleteDocument(document.ID) })
+	t.Cleanup(func() { _ = store.DeleteDocumentInWorkspace(workspaceID, document.ID) })
 
 	items, err := store.SearchDocumentChunksLexical(domain.DocumentSearch{
 		Query: "AUTH-7F31 怎么解决", LexicalTerms: []string{"auth", "7f31", "怎么", "解决"},
@@ -80,6 +80,6 @@ func TestPostgresConcurrentIdenticalDocumentIngestKeepsOneActiveIndex(t *testing
 		t.Fatalf("concurrent ingest produced duplicate or partial index: documents=%#v err=%v", documents, err)
 	}
 	if len(documents) == 1 {
-		t.Cleanup(func() { _ = store.DeleteDocument(documents[0].ID) })
+		t.Cleanup(func() { _ = store.DeleteDocumentInWorkspace(workspaceID, documents[0].ID) })
 	}
 }

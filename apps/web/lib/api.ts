@@ -1,9 +1,9 @@
 import type { CompletionContractInput } from "./verification";
 import { listGuidanceProjects } from "./project-guidance.ts";
 import {
-  apiArray, apiJSON, apiObject, apiRequest, apiVoid, expectObject, isObject, stringValue
+  apiArray, apiJSON, apiObject, apiVoid, expectObject, isObject, jsonRequest, stringValue
 } from "./api-client.ts";
-import { readChatEventStream, runStatusValue } from "./run-stream.ts";
+import { requestChatEventStream, runStatusValue } from "./run-stream.ts";
 import { normalizeRunProjection, normalizeRunReplay, normalizeRunUsageLedger } from "./run-replay-normalization.ts";
 import type {
   AgentConfigInput, AgentInfo, AgentRoutingRequirements, APIHealth, ChatEvent, ChatRequest,
@@ -50,11 +50,7 @@ export async function createConversation(title: string): Promise<Conversation> {
   const input: ContractSchemas["CreateConversationRequest"] = { title };
   return apiObject<Conversation>(
     "/api/conversations",
-    {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify(input)
-    },
+    jsonRequest("POST", input),
     { errorMessage: "Failed to create conversation" },
     "conversation"
   );
@@ -64,11 +60,7 @@ export async function updateConversationTitle(conversationId: string, title: str
   const input: ContractSchemas["UpdateConversationRequest"] = { title };
   return apiObject<Conversation>(
     `/api/conversations/${conversationId}`,
-    {
-      method: "PATCH",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify(input)
-    },
+    jsonRequest("PATCH", input),
     { errorMessage: "Failed to update conversation" },
     "conversation"
   );
@@ -111,7 +103,7 @@ export function getConversationHandoff(conversationId: string, signal?: AbortSig
 export async function patchTaskState(conversationId: string, patch: TaskStatePatch): Promise<TaskStateRevision> {
   return apiObject<TaskStateRevision>(
     `/api/conversations/${conversationId}/task-state`,
-    { method: "PATCH", headers: { "Content-Type": "application/json" }, body: JSON.stringify(patch) },
+    jsonRequest("PATCH", patch),
     { errorMessage: "Failed to patch task state", includeErrorBody: true },
     "task state revision"
   );
@@ -142,18 +134,10 @@ export async function streamChat(
       throw new Error("Backend does not support read-only planning. Update or restart the backend before trying again.");
     }
   }
-  const response = await apiRequest(
-    "/api/chat",
-    {
-      method: "POST",
-      signal,
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify(input)
-    },
-    { errorMessage: "Chat request failed", includeErrorBody: true, requireBody: true }
+  return requestChatEventStream(
+    "/api/chat", jsonRequest("POST", input, signal),
+    { errorMessage: "Chat request failed", includeErrorBody: true }, onEvent
   );
-
-  await readChatEventStream(response, onEvent);
 }
 
 export async function continueRun(
@@ -165,18 +149,10 @@ export async function continueRun(
     plan: input.plan,
     routing_requirements: input.routing_requirements
   };
-  const response = await apiRequest(
-    `/api/runs/${input.run_id}/continue`,
-    {
-      method: "POST",
-      signal,
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify(body)
-    },
-    { errorMessage: "Continue request failed", requireBody: true }
+  return requestChatEventStream(
+    `/api/runs/${input.run_id}/continue`, jsonRequest("POST", body, signal),
+    { errorMessage: "Continue request failed" }, onEvent
   );
-
-  await readChatEventStream(response, onEvent);
 }
 
 export async function resumeRun(
@@ -185,18 +161,10 @@ export async function resumeRun(
   signal?: AbortSignal
 ) {
   const body: ContractSchemas["ResumeRunRequest"] = { user_input: input.user_input };
-  const response = await apiRequest(
-    `/api/runs/${input.run_id}/resume`,
-    {
-      method: "POST",
-      signal,
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify(body)
-    },
-    { errorMessage: "Resume request failed", includeErrorBody: true, requireBody: true }
+  return requestChatEventStream(
+    `/api/runs/${input.run_id}/resume`, jsonRequest("POST", body, signal),
+    { errorMessage: "Resume request failed", includeErrorBody: true }, onEvent
   );
-
-  await readChatEventStream(response, onEvent);
 }
 
 export async function cancelRun(runId: string): Promise<RunInfo> {
@@ -222,11 +190,7 @@ export async function createAgent(
 ): Promise<AgentInfo> {
   const agent = await apiObject<AgentInfo>(
     "/api/agents",
-    {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify(input)
-    },
+    jsonRequest("POST", input),
     { errorMessage: "Failed to create agent", includeErrorBody: true },
     "agent"
   );
@@ -239,11 +203,7 @@ export async function updateAgent(
 ): Promise<AgentInfo> {
   const agent = await apiObject<AgentInfo>(
     `/api/agents/${agentId}`,
-    {
-      method: "PATCH",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify(input)
-    },
+    jsonRequest("PATCH", input),
     { errorMessage: "Failed to update agent", includeErrorBody: true },
     "agent"
   );
@@ -331,7 +291,7 @@ export async function reconcileToolEffect(
 ): Promise<ContractSchemas["ToolEffectReconciliationOutcome"]> {
 	return apiObject<ContractSchemas["ToolEffectReconciliationOutcome"]>(
 		`/api/runs/${encodeURIComponent(runId)}/tool-effects/${encodeURIComponent(idempotencyKey)}/reconcile`,
-		{ method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(command) },
+		jsonRequest("POST", command),
 		{ errorMessage: "Failed to reconcile tool effect", includeErrorBody: true },
 		"tool effect reconciliation"
 	);

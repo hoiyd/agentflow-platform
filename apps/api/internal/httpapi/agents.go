@@ -33,16 +33,28 @@ func (h *Handler) listSkills(w http.ResponseWriter, r *http.Request) {
 }
 
 func (h *Handler) createAgent(w http.ResponseWriter, r *http.Request) {
+	h.saveAgent(w, r, nil)
+}
+
+func (h *Handler) updateAgent(w http.ResponseWriter, r *http.Request) {
+	if agent, ok := h.agentFromPath(w, r); ok {
+		h.saveAgent(w, r, &agent)
+	}
+}
+
+func (h *Handler) saveAgent(w http.ResponseWriter, r *http.Request, existing *domain.Agent) {
 	var req apicontract.AgentConfigRequest
 	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
 		writeError(w, http.StatusBadRequest, "invalid json body")
 		return
 	}
-	agent := domain.Agent{
-		WorkspaceID:      workspaceIDFromRequest(r),
-		MemoryEnabled:    true,
-		RetrievalEnabled: true,
-		Executor:         domain.DefaultAgentExecutor,
+	agent := domain.Agent{WorkspaceID: workspaceIDFromRequest(r), MemoryEnabled: true, RetrievalEnabled: true}
+	if existing != nil {
+		if existing.IsTemplate {
+			writeError(w, http.StatusForbidden, "Built-in templates are read-only; create a Workspace copy")
+			return
+		}
+		agent = domain.NormalizeAgentConfig(*existing)
 	}
 	applyAgentConfigRequest(&agent, req)
 	if rejectCredentialContent(w, r, req) {
@@ -58,58 +70,55 @@ func (h *Handler) createAgent(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	}
-
-	created, err := h.scopedStore(r).CreateAgent(agent)
+	status := http.StatusCreated
+	var err error
+	if existing == nil {
+		agent, err = h.scopedStore(r).CreateAgent(agent)
+	} else {
+		status = http.StatusOK
+		agent, err = h.scopedStore(r).UpdateAgent(agent)
+	}
 	if err != nil {
 		writeFailure(w, r, http.StatusBadRequest, err)
 		return
 	}
-	writeJSON(w, http.StatusCreated, created)
+	writeJSON(w, status, agent)
 }
 
-func (h *Handler) getAgent(w http.ResponseWriter, r *http.Request) {
+func (h *Handler) agentFromPath(w http.ResponseWriter, r *http.Request) (domain.Agent, bool) {
 	id := strings.TrimSpace(strings.TrimPrefix(r.URL.Path, "/api/agents/"))
-	if id == "" {
+	if id == "" || ((r.Method == http.MethodDelete || r.Method == http.MethodPatch) && strings.Contains(id, "/")) {
 		writeError(w, http.StatusBadRequest, "agent id is required")
-		return
+		return domain.Agent{}, false
 	}
-
 	agent, ok, err := h.scopedStore(r).GetAgent(id)
 	if err != nil {
 		writeFailure(w, r, http.StatusInternalServerError, err)
-		return
+		return domain.Agent{}, false
 	}
-	if !ok {
+	if !ok || (agent.Archived && r.Method != http.MethodDelete) {
 		writeError(w, http.StatusNotFound, "agent not found")
-		return
+		return domain.Agent{}, false
 	}
-	if agent.Archived {
-		writeError(w, http.StatusNotFound, "agent not found")
-		return
+	return agent, true
+}
+
+func (h *Handler) getAgent(w http.ResponseWriter, r *http.Request) {
+	if agent, ok := h.agentFromPath(w, r); ok {
+		writeJSON(w, http.StatusOK, agent)
 	}
-	writeJSON(w, http.StatusOK, agent)
 }
 
 func (h *Handler) archiveAgent(w http.ResponseWriter, r *http.Request) {
-	id := strings.TrimSpace(strings.TrimPrefix(r.URL.Path, "/api/agents/"))
-	if id == "" || strings.Contains(id, "/") {
-		writeError(w, http.StatusBadRequest, "agent id is required")
-		return
-	}
-	existing, ok, err := h.scopedStore(r).GetAgent(id)
-	if err != nil {
-		writeFailure(w, r, http.StatusInternalServerError, err)
-		return
-	}
+	existing, ok := h.agentFromPath(w, r)
 	if !ok {
-		writeError(w, http.StatusNotFound, "agent not found")
 		return
 	}
 	if existing.IsTemplate {
 		writeError(w, http.StatusForbidden, "Built-in templates are read-only; create a Workspace copy")
 		return
 	}
-	if err := h.scopedStore(r).ArchiveAgent(id); err != nil {
+	if err := h.scopedStore(r).ArchiveAgent(existing.ID); err != nil {
 		status := http.StatusBadRequest
 		if store.IsNotFound(err) {
 			status = http.StatusNotFound
@@ -118,57 +127,6 @@ func (h *Handler) archiveAgent(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	w.WriteHeader(http.StatusNoContent)
-}
-
-func (h *Handler) updateAgent(w http.ResponseWriter, r *http.Request) {
-	id := strings.TrimSpace(strings.TrimPrefix(r.URL.Path, "/api/agents/"))
-	if id == "" || strings.Contains(id, "/") {
-		writeError(w, http.StatusBadRequest, "agent id is required")
-		return
-	}
-	existing, ok, err := h.scopedStore(r).GetAgent(id)
-	if err != nil {
-		writeFailure(w, r, http.StatusInternalServerError, err)
-		return
-	}
-	if !ok {
-		writeError(w, http.StatusNotFound, "agent not found")
-		return
-	}
-	if existing.Archived {
-		writeError(w, http.StatusNotFound, "agent not found")
-		return
-	}
-	var req apicontract.AgentConfigRequest
-	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
-		writeError(w, http.StatusBadRequest, "invalid json body")
-		return
-	}
-	agent := domain.NormalizeAgentConfig(existing)
-	if existing.IsTemplate {
-		writeError(w, http.StatusForbidden, "Built-in templates are read-only; create a Workspace copy")
-		return
-	}
-	applyAgentConfigRequest(&agent, req)
-	if rejectCredentialContent(w, r, req) {
-		return
-	}
-	if err := h.validateWorkspaceAgentTools(r, agent.Tools); err != nil {
-		writeFailure(w, r, http.StatusBadRequest, err)
-		return
-	}
-	if len(agent.Skills) > 0 || len(agent.SkillPolicies) > 0 {
-		if err := h.agentRuntime.ValidateAgentSkills(agent); err != nil {
-			writeFailure(w, r, http.StatusBadRequest, err)
-			return
-		}
-	}
-	updated, err := h.scopedStore(r).UpdateAgent(agent)
-	if err != nil {
-		writeFailure(w, r, http.StatusBadRequest, err)
-		return
-	}
-	writeJSON(w, http.StatusOK, updated)
 }
 
 func (h *Handler) validateWorkspaceAgentTools(r *http.Request, names []string) error {
@@ -252,20 +210,26 @@ func (h *Handler) listRuns(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, runs)
 }
 
+func requireRun(w http.ResponseWriter, r *http.Request, scoped store.WorkspaceStore, id string) (domain.Run, bool) {
+	run, ok, err := scoped.GetRun(id)
+	if err != nil {
+		writeFailure(w, r, http.StatusInternalServerError, err)
+		return domain.Run{}, false
+	}
+	if !ok {
+		writeError(w, http.StatusNotFound, "run not found")
+	}
+	return run, ok
+}
+
 func (h *Handler) getRun(w http.ResponseWriter, r *http.Request) {
 	id := strings.TrimSpace(strings.TrimPrefix(r.URL.Path, "/api/runs/"))
 	if id == "" {
 		writeError(w, http.StatusBadRequest, "run id is required")
 		return
 	}
-
-	run, ok, err := h.scopedStore(r).GetRun(id)
-	if err != nil {
-		writeFailure(w, r, http.StatusInternalServerError, err)
-		return
-	}
+	run, ok := requireRun(w, r, h.scopedStore(r), id)
 	if !ok {
-		writeError(w, http.StatusNotFound, "run not found")
 		return
 	}
 	hideRunSnapshot(&run)
@@ -279,16 +243,10 @@ func (h *Handler) cancelRun(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusBadRequest, "run id is required")
 		return
 	}
-	run, ok, err := h.scopedStore(r).GetRun(id)
-	if err != nil {
-		writeFailure(w, r, http.StatusInternalServerError, err)
+	if _, ok := requireRun(w, r, h.scopedStore(r), id); !ok {
 		return
 	}
-	if !ok {
-		writeError(w, http.StatusNotFound, "run not found")
-		return
-	}
-	run, err = h.agentRuntime.CancelRun(id)
+	run, err := h.agentRuntime.CancelRun(id)
 	if err != nil {
 		if store.IsNotFound(err) {
 			writeError(w, http.StatusNotFound, "run not found")
@@ -310,11 +268,7 @@ func (h *Handler) listCollaborationSteps(w http.ResponseWriter, r *http.Request)
 	}
 
 	scoped := h.scopedStore(r)
-	if _, ok, err := scoped.GetRun(id); err != nil {
-		writeFailure(w, r, http.StatusInternalServerError, err)
-		return
-	} else if !ok {
-		writeError(w, http.StatusNotFound, "run not found")
+	if _, ok := requireRun(w, r, scoped, id); !ok {
 		return
 	}
 
@@ -334,11 +288,7 @@ func (h *Handler) getRunReplay(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	scoped := h.scopedStore(r)
-	if _, ok, err := scoped.GetRun(id); err != nil {
-		writeFailure(w, r, http.StatusInternalServerError, err)
-		return
-	} else if !ok {
-		writeError(w, http.StatusNotFound, "run not found")
+	if _, ok := requireRun(w, r, scoped, id); !ok {
 		return
 	}
 
@@ -369,11 +319,7 @@ func (h *Handler) getRunUsage(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	scoped := h.scopedStore(r)
-	if _, ok, err := scoped.GetRun(id); err != nil {
-		writeFailure(w, r, http.StatusInternalServerError, err)
-		return
-	} else if !ok {
-		writeError(w, http.StatusNotFound, "run not found")
+	if _, ok := requireRun(w, r, scoped, id); !ok {
 		return
 	}
 	ledger, ok, err := scoped.GetRunUsageLedger(id)

@@ -2,6 +2,8 @@ package rageval
 
 import (
 	"agentflow-platform/apps/api/internal/evaluation/evalreport"
+	"cmp"
+	"slices"
 )
 
 func summarizeSplits(samples []Sample) map[string]Summary {
@@ -11,30 +13,32 @@ func summarizeSplits(samples []Sample) map[string]Summary {
 	}
 	summaries := make(map[string]Summary, len(grouped))
 	for split, items := range grouped {
-		summaries[split] = summarize(items)
+		summaries[split], _ = summarize(items)
 	}
 	return summaries
 }
 
 func evaluationSplit(tags []string) string {
-	if contains(tags, "calibration") {
+	if slices.Contains(tags, "calibration") {
 		return "calibration"
 	}
-	if contains(tags, "holdout") {
+	if slices.Contains(tags, "holdout") {
 		return "holdout"
 	}
 	return "unspecified"
 }
 
-func summarize(samples []Sample) Summary {
+func summarize(samples []Sample) (Summary, evalreport.Gate) {
 	summary := Summary{Samples: len(samples)}
+	failures := []string{}
 	var noAnswerTP, noAnswerFP, noAnswerFN int
 	var expectedSources, matchedSources int
 	for _, sample := range samples {
 		if sample.Classification == "gating" {
 			summary.GatingSamples++
 			if !sample.Passed || sample.Status != "completed" {
-				summary.GatingFailures++
+				reason := cmp.Or(sample.ErrorCode, sample.FailureReason, sample.Status)
+				failures = append(failures, sample.CaseID+": "+reason)
 			}
 		}
 		if sample.Answerable {
@@ -112,44 +116,6 @@ func summarize(samples []Sample) Summary {
 		value := float64(noAnswerTP) / float64(denominator)
 		summary.NoAnswerRecall = &value
 	}
-	return summary
-}
-
-func gate(samples []Sample) evalreport.Gate {
-	result := evalreport.Gate{Passed: true, Reasons: []string{}}
-	for _, sample := range samples {
-		if sample.Classification != "gating" {
-			continue
-		}
-		result.BlockingSamples++
-		if sample.Status != "completed" || !sample.Passed {
-			result.Passed = false
-			result.BlockingFailures++
-			result.Reasons = append(result.Reasons, sample.CaseID+": "+sampleFailure(sample))
-		}
-	}
-	if result.BlockingSamples == 0 {
-		result.Passed = false
-		result.Reasons = append(result.Reasons, "dataset contains no gating samples")
-	}
-	return result
-}
-
-func contains(values []string, want string) bool {
-	for _, value := range values {
-		if value == want {
-			return true
-		}
-	}
-	return false
-}
-
-func sampleFailure(sample Sample) string {
-	if sample.ErrorCode != "" {
-		return sample.ErrorCode
-	}
-	if sample.FailureReason != "" {
-		return sample.FailureReason
-	}
-	return sample.Status
+	summary.GatingFailures = len(failures)
+	return summary, evalreport.DatasetGate(summary.GatingSamples, failures)
 }

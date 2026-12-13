@@ -79,10 +79,10 @@ func TestRuntimeInvariantUsesStablePayloadHashCode(t *testing.T) {
 }
 
 func TestInvariantDecodersAndComparators(t *testing.T) {
-	if sameTokenBreakdown(map[string]int{"system": 1}, map[string]int{}) {
+	if SameTokenBreakdown(map[string]int{"system": 1}, map[string]int{}) {
 		t.Fatal("different map lengths should not match")
 	}
-	if sameTokenBreakdown(map[string]int{"system": 1}, map[string]int{"system": 2}) {
+	if SameTokenBreakdown(map[string]int{"system": 1}, map[string]int{"system": 2}) {
 		t.Fatal("different token counts should not match")
 	}
 	if _, ok := decodeManifest(make(chan int)); ok {
@@ -103,8 +103,8 @@ func TestInvariantDecodersAndComparators(t *testing.T) {
 		{value: "5", want: 0},
 	}
 	for _, test := range tests {
-		if got := payloadInt(test.value); got != test.want {
-			t.Fatalf("payloadInt(%#v)=%d want %d", test.value, got, test.want)
+		if got := domain.EventInt(test.value); got != test.want {
+			t.Fatalf("EventInt(%#v)=%d want %d", test.value, got, test.want)
 		}
 	}
 	if _, err := hashJSON(make(chan int)); err == nil {

@@ -9,13 +9,8 @@ import (
 // getRunResult reads only the Run and its Verification records, not full Replay.
 func (h *Handler) getRunResult(w http.ResponseWriter, r *http.Request) {
 	scoped := h.scopedStore(r)
-	run, ok, err := scoped.GetRun(r.PathValue("id"))
-	if err != nil {
-		writeFailure(w, r, http.StatusInternalServerError, err)
-		return
-	}
+	run, ok := requireRun(w, r, scoped, r.PathValue("id"))
 	if !ok {
-		writeError(w, http.StatusNotFound, "run not found")
 		return
 	}
 	if run.CompletionContract == nil || run.CompletionContract.Output == nil {

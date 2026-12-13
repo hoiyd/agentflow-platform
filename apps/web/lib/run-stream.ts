@@ -1,4 +1,4 @@
-import { APIError, apiRequest, stringValue, numberValue } from "./api-client.ts";
+import { APIError, apiRequest, stringValue, numberValue, type APIRequestPolicy } from "./api-client.ts";
 import type { ChatEvent, ContractSchemas, PartialOutput, RunEvent, RunProjectionSnapshot } from "./api-types.ts";
 
 type RunObservationOptions = {
@@ -8,6 +8,13 @@ type RunObservationOptions = {
   onSnapshot: (snapshot: RunProjectionSnapshot) => void;
   onOutput?: (output: PartialOutput) => void;
 };
+
+export async function requestChatEventStream(
+  path: string, init: RequestInit, policy: Omit<APIRequestPolicy, "requireBody">, onEvent: (event: ChatEvent) => void
+) {
+  const response = await apiRequest(path, init, { ...policy, requireBody: true });
+  await readChatEventStream(response, onEvent);
+}
 
 export async function readChatEventStream(response: Response, onEvent: (event: ChatEvent) => void) {
   await readSSE(response, ({ data }) => {

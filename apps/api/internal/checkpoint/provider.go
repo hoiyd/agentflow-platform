@@ -50,7 +50,7 @@ func (p *InternalProvider) RecordStageTransition(ctx context.Context, step domai
 	if p == nil || p.store == nil {
 		return domain.RunEvent{}, errors.New("checkpoint provider is unavailable")
 	}
-	if !isStageTransition(eventType) {
+	if eventType != domain.EventStageStarted && !isStageTerminal(eventType) {
 		return domain.RunEvent{}, fmt.Errorf("unsupported stage checkpoint event %s", eventType)
 	}
 	run, ok, err := p.store.GetRun(step.RunID)
@@ -81,39 +81,35 @@ func (p *InternalProvider) RecordStageTransition(ctx context.Context, step domai
 	if eventType == domain.EventStageStarted && found {
 		return domain.RunEvent{}, fmt.Errorf("stage %s already has a checkpoint", step.ID)
 	}
-	if eventType != domain.EventStageStarted && !found {
-		openStart, hasOpenStart := openStageStart(events, step.ID)
-		if hasOpenStart {
-			base.EventCursor = openStart.Sequence
+	if !found {
+		var open bool
+		if eventType != domain.EventStageStarted {
+			base.EventCursor, open = stageStartCursor(events, step.ID, cursor)
 		}
 		base.Status = domain.CheckpointPrepared
 		if _, err := p.store.SaveStageCheckpoint(base); err != nil {
 			return domain.RunEvent{}, fmt.Errorf("prepare stage checkpoint: %w", err)
 		}
-		if !hasOpenStart {
-			started, err := p.store.CreateRunEvent(stageRunEvent(step, domain.EventStageStarted))
-			if err != nil {
-				return domain.RunEvent{}, err
+		// Terminal-only producers may already have a durable start without a checkpoint.
+		if eventType != domain.EventStageStarted {
+			if !open {
+				start, err := p.store.CreateRunEvent(step.StageEvent(domain.EventStageStarted))
+				if err != nil {
+					return domain.RunEvent{}, err
+				}
+				base.EventCursor = start.Sequence
 			}
-			base.EventCursor = started.Sequence
+			base.Status = domain.CheckpointExecuting
+			existing, err = p.store.SaveStageCheckpoint(base)
+			if err != nil {
+				return domain.RunEvent{}, fmt.Errorf("start stage checkpoint: %w", err)
+			}
 		}
-		base.Status = domain.CheckpointExecuting
-		existing, err = p.store.SaveStageCheckpoint(base)
-		if err != nil {
-			return domain.RunEvent{}, fmt.Errorf("start stage checkpoint: %w", err)
-		}
-		found = true
 	}
-	if eventType == domain.EventStageStarted {
-		base.Status = domain.CheckpointPrepared
-		if _, err := p.store.SaveStageCheckpoint(base); err != nil {
-			return domain.RunEvent{}, fmt.Errorf("prepare stage checkpoint: %w", err)
-		}
-	} else if found {
+	if eventType != domain.EventStageStarted {
 		base.ID = existing.ID
 	}
-
-	stageEvent, err := p.store.CreateRunEvent(stageRunEvent(step, eventType))
+	stageEvent, err := p.store.CreateRunEvent(step.StageEvent(eventType))
 	if err != nil {
 		return domain.RunEvent{}, err
 	}
@@ -127,8 +123,6 @@ func (p *InternalProvider) RecordStageTransition(ctx context.Context, step domai
 	case domain.EventStageFailed, domain.EventStageCanceled:
 		base.Status = domain.CheckpointNeedsReconciliation
 		base.Error = strings.TrimSpace(step.Error)
-	default:
-		return domain.RunEvent{}, fmt.Errorf("unsupported stage checkpoint event %s", eventType)
 	}
 	stored, err := p.store.SaveStageCheckpoint(base)
 	if err != nil {
@@ -143,23 +137,8 @@ func (p *InternalProvider) RecordStageTransition(ctx context.Context, step domai
 	return stageEvent, nil
 }
 
-func isStageTransition(eventType domain.RunEventType) bool {
-	switch eventType {
-	case domain.EventStageStarted, domain.EventStageCompleted, domain.EventStageFailed, domain.EventStageCanceled:
-		return true
-	default:
-		return false
-	}
-}
-
-func stageRunEvent(step domain.CollaborationStep, eventType domain.RunEventType) domain.RunEvent {
-	return domain.RunEvent{
-		Type: eventType, RunID: step.RunID, ConversationID: step.ConversationID, StageID: step.ID,
-		Payload: map[string]any{
-			"name": step.Role, "agent_id": step.AgentID, "iteration": step.Iteration,
-			"input": step.Input, "output": step.Output, "error": step.Error,
-		},
-	}
+func isStageTerminal(kind domain.RunEventType) bool {
+	return kind == domain.EventStageCompleted || kind == domain.EventStageFailed || kind == domain.EventStageCanceled
 }
 
 func (p *InternalProvider) RestoreRun(ctx context.Context, run domain.Run) (RestoreReport, error) {
@@ -294,42 +273,18 @@ func checkpointPayload(item domain.StageCheckpoint) map[string]any {
 	}
 }
 
-func hasUncertainEffect(effects []domain.ToolEffectRecord) bool {
-	for _, item := range effects {
-		if item.Status != domain.ToolEffectCommitted && item.Status != domain.ToolEffectCompensated {
-			return true
-		}
-	}
-	return false
-}
-
-func stageTerminalAfter(events []domain.RunEvent, stageID string, cursor int64) (domain.RunEvent, bool) {
-	for _, item := range events {
-		if item.Sequence <= cursor || item.StageID != stageID {
-			continue
-		}
-		switch item.Type {
-		case domain.EventStageCompleted, domain.EventStageFailed, domain.EventStageCanceled:
-			return item, true
-		}
-	}
-	return domain.RunEvent{}, false
-}
-
-func openStageStart(events []domain.RunEvent, stageID string) (domain.RunEvent, bool) {
-	var started domain.RunEvent
-	open := false
-	for _, item := range events {
+func stageStartCursor(events []domain.RunEvent, stageID string, fallback int64) (int64, bool) {
+	for i := len(events) - 1; i >= 0; i-- {
+		item := events[i]
 		if item.StageID != stageID {
 			continue
 		}
-		switch item.Type {
-		case domain.EventStageStarted:
-			started = item
-			open = true
-		case domain.EventStageCompleted, domain.EventStageFailed, domain.EventStageCanceled:
-			open = false
+		if item.Type == domain.EventStageStarted {
+			return item.Sequence, true
+		}
+		if isStageTerminal(item.Type) {
+			break
 		}
 	}
-	return started, open
+	return fallback, false
 }

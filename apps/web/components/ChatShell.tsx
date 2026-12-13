@@ -91,17 +91,12 @@ export function ChatShell({ initialConversationId = "", initialView = "chat" }: 
   } = session.trace;
   const verification = useCompletionVerification();
   const toolCatalog = useToolCatalog();
+  const agentManager = useAgentManagement(isStreaming);
   const {
-    agents, workspaceAgents, agentTemplates, newAgentTemplateId, selectNewAgentTemplate,
-    activeAgent, activeAgentId, isAgentDescriptionExpanded, agentsError, skills, skillsError, refreshSkills,
-    isAgentConfigOpen, agentConfigDraft, newAgentDraft, isNewAgentFormOpen,
-    isSavingAgentConfig, isCreatingAgent, archivingAgentId, agentArchiveCandidate,
-    agentOperationNotice, agentConfigStatus, refreshAgents, closeAgentForms,
-    selectAgent, openAgentConfig, toggleDescription, dismissNotice,
-    updateAgentConfigDraft, updateNewAgentDraft, toggleAgentConfigTool, toggleNewAgentTool,
-    handleSaveAgentConfig, handleOpenNewAgentForm, handleCancelNewAgent, handleCancelAgentConfig,
-    handleCreateAgent, handleArchiveAgent, confirmArchiveAgent, cancelArchiveAgent
-  } = useAgentManagement(isStreaming);
+    agents, workspaceAgents, activeAgent, activeAgentId, isAgentDescriptionExpanded, agentsError,
+    skills, skillsError, refreshSkills, isNewAgentFormOpen, isCreatingAgent, refreshAgents,
+    closeAgentForms, selectAgent, openAgentConfig, toggleDescription, handleOpenNewAgentForm
+  } = agentManager;
 
   const { conversationRequests, activateConversation, refreshConversations, loadConversation, refreshTaskState,
     taskState, taskStateError, isTaskStateLoading, clearTaskState } = useConversationHistory({
@@ -469,42 +464,11 @@ export function ChatShell({ initialConversationId = "", initialView = "chat" }: 
           }} />
       ) : null}
       <ChatDialogs
-        agentTemplates={agentTemplates}
-        newAgentTemplateId={newAgentTemplateId}
-        onNewAgentTemplateChange={selectNewAgentTemplate}
-        activeAgent={activeAgent}
-        agentArchiveCandidate={agentArchiveCandidate}
-        agentConfigDraft={agentConfigDraft}
-        agentConfigStatus={agentConfigStatus}
-        agentOperationNotice={agentOperationNotice}
-        archivingAgentId={archivingAgentId}
+        manager={agentManager}
+        verification={verification}
         chatMode={chatMode}
-        completionVerificationDraft={verification.draft}
-        completionVerificationError={verification.error}
-        isAgentConfigOpen={isAgentConfigOpen}
-        isCreatingAgent={isCreatingAgent}
-        isNewAgentFormOpen={isNewAgentFormOpen}
-        isSavingAgentConfig={isSavingAgentConfig}
         isStreaming={isStreaming}
-        newAgentDraft={newAgentDraft}
-        onArchiveAgent={handleArchiveAgent}
-        onCancelAgentConfig={handleCancelAgentConfig}
-        onCancelArchive={cancelArchiveAgent}
-        onCancelNewAgent={handleCancelNewAgent}
-        onCompletionVerificationCancel={verification.cancel}
-        onCompletionVerificationChange={verification.change}
-        onConfirmArchive={() => void confirmArchiveAgent()}
-        onCreateAgent={() => void handleCreateAgent()}
-        onDismissNotice={dismissNotice}
-        onNewAgentChange={updateNewAgentDraft}
-        onNewAgentToolToggle={toggleNewAgentTool}
-        onSaveAgentConfig={() => void handleSaveAgentConfig()}
-        onSaveCompletionVerification={verification.save}
-        onUpdateAgentChange={updateAgentConfigDraft}
-        onUpdateAgentToolToggle={toggleAgentConfigTool}
         tools={toolCatalog.tools}
-        skills={skills}
-        skillsError={skillsError}
       />
     </div>
   );

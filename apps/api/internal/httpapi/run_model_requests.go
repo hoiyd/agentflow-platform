@@ -1,7 +1,7 @@
 package httpapi
 
 import (
-	"encoding/json"
+	"maps"
 	"net/http"
 	"strings"
 
@@ -38,13 +38,8 @@ func (h *Handler) listModelRequests(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	scoped := h.scopedStore(r)
-	run, ok, err := scoped.GetRun(id)
-	if err != nil {
-		writeFailure(w, r, http.StatusInternalServerError, err)
-		return
-	}
+	run, ok := requireRun(w, r, scoped, id)
 	if !ok {
-		writeError(w, http.StatusNotFound, "run not found")
 		return
 	}
 	records, err := scoped.ListModelRequestRecords(id)
@@ -57,84 +52,30 @@ func (h *Handler) listModelRequests(w http.ResponseWriter, r *http.Request) {
 		writeFailure(w, r, http.StatusInternalServerError, err)
 		return
 	}
-	manifests := modelRequestManifests(events)
+	manifests, invariantErr := capture.InspectRequests(run, records, events)
 	includeContent := strings.EqualFold(strings.TrimSpace(r.URL.Query().Get("include_content")), "true")
 	items := make([]modelRequestDebugRecord, 0, len(records))
 	for _, record := range records {
-		capture := record.Capture
 		if !includeContent {
-			capture.Content = ""
+			record.Capture.Content = ""
 		}
-		item := modelRequestDebugRecord{Envelope: record.Envelope, Capture: capture, SourceDiff: modelRequestSourceDiff{
-			EnvelopeSelectedTokens: cloneIntMap(record.Envelope.SourceTokenBreakdown),
+		item := modelRequestDebugRecord{Envelope: record.Envelope, Capture: record.Capture, SourceDiff: modelRequestSourceDiff{
+			EnvelopeSelectedTokens: map[string]int{},
 			ManifestSelectedTokens: map[string]int{}, ManifestExcludedTokens: map[string]int{},
 		}}
+		maps.Copy(item.SourceDiff.EnvelopeSelectedTokens, record.Envelope.SourceTokenBreakdown)
 		if manifest, exists := manifests[record.Envelope.ContextManifestID]; exists {
-			copy := manifest
-			item.Manifest = &copy
-			item.SourceDiff.ManifestSelectedTokens, item.SourceDiff.ManifestExcludedTokens = manifestTokenBreakdown(manifest)
-			item.SourceDiff.MatchesEnvelope = equalIntMap(item.SourceDiff.EnvelopeSelectedTokens, item.SourceDiff.ManifestSelectedTokens)
+			item.Manifest = &manifest
+			item.SourceDiff.ManifestSelectedTokens = manifest.TokensBySource(true)
+			item.SourceDiff.ManifestExcludedTokens = manifest.TokensBySource(false)
+			item.SourceDiff.MatchesEnvelope = capture.SameTokenBreakdown(item.SourceDiff.EnvelopeSelectedTokens, item.SourceDiff.ManifestSelectedTokens)
 		}
 		items = append(items, item)
 	}
 	response := modelRequestDebugResponse{RunID: id, ReconstructabilityStatus: "valid", Records: items}
-	if err := capture.ValidateReconstructability(run, records, events); err != nil {
+	if invariantErr != nil {
 		response.ReconstructabilityStatus = "invalid"
-		response.InvariantError = err.Error()
+		response.InvariantError = invariantErr.Error()
 	}
 	writeJSON(w, http.StatusOK, response)
-}
-
-func manifestTokenBreakdown(manifest domain.ContextManifest) (map[string]int, map[string]int) {
-	selected := map[string]int{}
-	excluded := map[string]int{}
-	for _, entry := range manifest.Entries {
-		if entry.EstimatedTokens <= 0 {
-			continue
-		}
-		if entry.Selected {
-			selected[entry.Source] += entry.EstimatedTokens
-		} else {
-			excluded[entry.Source] += entry.EstimatedTokens
-		}
-	}
-	return selected, excluded
-}
-
-func cloneIntMap(value map[string]int) map[string]int {
-	result := make(map[string]int, len(value))
-	for key, item := range value {
-		result[key] = item
-	}
-	return result
-}
-
-func equalIntMap(left, right map[string]int) bool {
-	if len(left) != len(right) {
-		return false
-	}
-	for key, value := range left {
-		if right[key] != value {
-			return false
-		}
-	}
-	return true
-}
-
-func modelRequestManifests(events []domain.RunEvent) map[string]domain.ContextManifest {
-	result := map[string]domain.ContextManifest{}
-	for _, item := range events {
-		if item.Type != domain.EventContextAssembled {
-			continue
-		}
-		encoded, err := json.Marshal(item.Payload["manifest"])
-		if err != nil {
-			continue
-		}
-		var manifest domain.ContextManifest
-		if json.Unmarshal(encoded, &manifest) == nil && manifest.ID != "" {
-			result[manifest.ID] = manifest
-		}
-	}
-	return result
 }

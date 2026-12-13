@@ -7,6 +7,7 @@ import (
 	"unicode"
 	"unicode/utf8"
 
+	"agentflow-platform/apps/api/internal/contextbudget"
 	"agentflow-platform/apps/api/internal/domain"
 )
 
@@ -231,22 +232,8 @@ func boundText(value string, maxCharacters int, maxTokens int) (string, bool) {
 	if maxCharacters <= 0 || maxTokens <= 0 {
 		return "", true
 	}
-	runes := []rune(value)
-	marker := "\n...[history source truncated]...\n"
-	low, high := 0, min(maxCharacters, len(runes))
-	for low < high {
-		mid := (low + high + 1) / 2
-		head := mid * 2 / 3
-		candidate := string(runes[:head]) + marker + string(runes[len(runes)-(mid-head):])
-		if utf8.RuneCountInString(candidate) <= maxCharacters && estimateTokens(candidate) <= maxTokens {
-			low = mid
-		} else {
-			high = mid - 1
-		}
-	}
-	keep := low
-	head := keep * 2 / 3
-	return string(runes[:head]) + marker + string(runes[len(runes)-(keep-head):]), true
+	const marker = "\n...[history source truncated]...\n"
+	return contextbudget.HeadTail(value, marker, maxCharacters, maxTokens), true
 }
 
 func deduplicate(candidates []candidate) []candidate {
@@ -347,21 +334,7 @@ func normalizedValues(values []string) []string {
 	return items
 }
 func estimateTokens(value string) int {
-	if value == "" {
-		return 0
-	}
-	asciiBytes := 0
-	nonASCII := 0
-	for len(value) > 0 {
-		r, size := utf8.DecodeRuneInString(value)
-		if r <= 127 {
-			asciiBytes += size
-		} else {
-			nonASCII++
-		}
-		value = value[size:]
-	}
-	return max(1, (asciiBytes+3)/4+nonASCII)
+	return contextbudget.EstimateTokens(value)
 }
 func abs(value int) int {
 	if value < 0 {

@@ -14,6 +14,10 @@ import (
 	"agentflow-platform/apps/api/internal/redaction"
 )
 
+const runColumns = `id, workspace_id, agent_id, conversation_id, status, error,
+	runtime_snapshot, completion_contract, verification_status, started_at, execution_started_at,
+	active_runtime_ms, heartbeat_at, completed_at, created_at, updated_at`
+
 func (s *PostgresStore) CreateRunWithContract(agentID string, conversationID string, snapshot domain.RuntimeSnapshot, contract *domain.CompletionContract) (domain.Run, error) {
 	return s.createRun(context.Background(), "", "", false, agentID, conversationID, snapshot, contract)
 }
@@ -93,7 +97,7 @@ func (s *PostgresStore) createRun(ctx context.Context, inputID, owner string, al
 		run.StartedAt, run.ExecutionStartedAt, run.HeartbeatAt = &now, &now, &now
 	}
 	inserted, err := tx.ExecContext(ctx, `
-		INSERT INTO runs (id, workspace_id, agent_id, conversation_id, status, error, runtime_snapshot, completion_contract, verification_status, started_at, execution_started_at, active_runtime_ms, heartbeat_at, completed_at, created_at, updated_at)
+		INSERT INTO runs (`+runColumns+`)
 		VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16) ON CONFLICT (id) DO NOTHING`,
 		run.ID, run.WorkspaceID, run.AgentID, run.ConversationID, string(run.Status), run.Error, snapshotJSON, contractJSON, string(run.VerificationStatus), run.StartedAt, run.ExecutionStartedAt, run.ActiveRuntimeMS, run.HeartbeatAt, run.CompletedAt, run.CreatedAt, run.UpdatedAt)
 	if err != nil {
@@ -132,7 +136,7 @@ func (s *PostgresStore) UpdateRunAgent(id string, agentID string) (domain.Run, e
 		UPDATE runs
 		SET agent_id = $1, updated_at = $2
 		WHERE id = $3
-		RETURNING id, workspace_id, agent_id, conversation_id, status, error, runtime_snapshot, completion_contract, verification_status, started_at, execution_started_at, active_runtime_ms, heartbeat_at, completed_at, created_at, updated_at`,
+		RETURNING `+runColumns,
 		agentID, time.Now().UTC(), id)
 }
 
@@ -163,7 +167,7 @@ func (s *PostgresStore) UpdateRunStatus(id string, status domain.RunStatus, erro
 			END,
 			updated_at = $3
 		WHERE id = $4
-		RETURNING id, workspace_id, agent_id, conversation_id, status, error, runtime_snapshot, completion_contract, verification_status, started_at, execution_started_at, active_runtime_ms, heartbeat_at, completed_at, created_at, updated_at`,
+		RETURNING `+runColumns,
 		string(status), errorMessage, now, id)
 }
 
@@ -172,7 +176,7 @@ func (s *PostgresStore) UpdateRunVerificationStatus(id string, status domain.Ver
 		UPDATE runs
 		SET verification_status = $1, updated_at = $2
 		WHERE id = $3
-		RETURNING id, workspace_id, agent_id, conversation_id, status, error, runtime_snapshot, completion_contract, verification_status, started_at, execution_started_at, active_runtime_ms, heartbeat_at, completed_at, created_at, updated_at`,
+		RETURNING `+runColumns,
 		string(status), time.Now().UTC(), id)
 }
 
@@ -188,12 +192,7 @@ func (s *PostgresStore) AppendVerificationRecord(record domain.VerificationRecor
 	if err != nil {
 		return err
 	}
-	defer func() { _ = tx.Rollback() }()
-
-	artifactIDs, err := json.Marshal(record.Evidence.ArtifactIDs)
-	if err != nil {
-		return err
-	}
+	defer tx.Rollback()
 	detailsValue := record.Evidence.Details
 	if detailsValue == nil {
 		detailsValue = map[string]any{}
@@ -214,7 +213,7 @@ func (s *PostgresStore) AppendVerificationRecord(record domain.VerificationRecor
 		string(record.Evidence.VerifierType), record.Evidence.VerifierVersion, record.Evidence.Attempt,
 		record.Evidence.SubjectHash, record.Evidence.SnapshotHash, string(record.Evidence.Status),
 		record.Evidence.StartedAt, record.Evidence.CompletedAt, record.Evidence.DurationMS,
-		record.Evidence.ExitCode, record.Evidence.Summary, details, artifactIDs, record.Evidence.SupersedesEvidenceID)
+		record.Evidence.ExitCode, record.Evidence.Summary, details, jsonColumn{record.Evidence.ArtifactIDs}, record.Evidence.SupersedesEvidenceID)
 	if err != nil {
 		return err
 	}
@@ -237,38 +236,27 @@ func (s *PostgresStore) AppendVerificationRecord(record domain.VerificationRecor
 }
 
 func (s *PostgresStore) ListVerificationEvidence(runID string) ([]domain.VerificationEvidence, error) {
-	rows, err := s.db.Query(`
+	return queryRows(s.db, scanVerificationEvidence, `
 		SELECT id, run_id, COALESCE(stage_id,''), contract_id, contract_version,
 			verifier_id, verifier_type, verifier_version, attempt, subject_hash,
 			snapshot_hash, status, started_at, completed_at, duration_ms, exit_code,
 			summary, details, artifact_ids, COALESCE(supersedes_evidence_id,'')
 		FROM verification_evidence WHERE run_id = $1 ORDER BY started_at, id`, runID)
-	if err != nil {
-		return nil, err
-	}
-	return collectRows(rows, scanVerificationEvidence)
 }
 
 func (s *PostgresStore) ListVerificationArtifacts(runID string) ([]domain.VerificationArtifact, error) {
-	rows, err := s.db.Query(`
+	return queryRows(s.db, scanVerificationArtifact, `
 		SELECT id, run_id, evidence_id, kind, media_type, content, content_hash,
 			byte_size, truncated, created_at
 		FROM verification_artifacts WHERE run_id = $1 ORDER BY created_at, id`, runID)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	items := []domain.VerificationArtifact{}
-	for rows.Next() {
-		var item domain.VerificationArtifact
-		if err := rows.Scan(&item.ID, &item.RunID, &item.EvidenceID, &item.Kind,
-			&item.MediaType, &item.Content, &item.ContentHash, &item.ByteSize,
-			&item.Truncated, &item.CreatedAt); err != nil {
-			return nil, err
-		}
-		items = append(items, item)
-	}
-	return items, rows.Err()
+}
+
+func scanVerificationArtifact(row scanner) (domain.VerificationArtifact, error) {
+	var item domain.VerificationArtifact
+	err := row.Scan(&item.ID, &item.RunID, &item.EvidenceID, &item.Kind,
+		&item.MediaType, &item.Content, &item.ContentHash, &item.ByteSize,
+		&item.Truncated, &item.CreatedAt)
+	return item, err
 }
 
 func (s *PostgresStore) UpdateRunHeartbeat(id string) (domain.Run, error) {
@@ -277,26 +265,22 @@ func (s *PostgresStore) UpdateRunHeartbeat(id string) (domain.Run, error) {
 		UPDATE runs
 		SET heartbeat_at = $1, updated_at = $1
 		WHERE id = $2
-		RETURNING id, workspace_id, agent_id, conversation_id, status, error, runtime_snapshot, completion_contract, verification_status, started_at, execution_started_at, active_runtime_ms, heartbeat_at, completed_at, created_at, updated_at`,
+		RETURNING `+runColumns,
 		now, id)
 }
 
 func (s *PostgresStore) ListStaleRunningRuns(cutoff time.Time) ([]domain.Run, error) {
-	rows, err := s.db.Query(`
-		SELECT id, workspace_id::text, agent_id, conversation_id, status, error, runtime_snapshot, completion_contract, verification_status, started_at, execution_started_at, active_runtime_ms, heartbeat_at, completed_at, created_at, updated_at
+	return queryRows(s.db, scanRun, `
+		SELECT `+runColumns+`
 		FROM runs
 		WHERE status IN ('running', 'canceling')
 			AND (heartbeat_at IS NULL OR heartbeat_at < $1)
 		ORDER BY created_at ASC`, cutoff)
-	if err != nil {
-		return nil, err
-	}
-	return collectRows(rows, scanRun)
 }
 
 func (s *PostgresStore) GetRun(id string) (domain.Run, bool, error) {
 	row := s.db.QueryRow(`
-		SELECT id, workspace_id::text, agent_id, conversation_id, status, error, runtime_snapshot, completion_contract, verification_status, started_at, execution_started_at, active_runtime_ms, heartbeat_at, completed_at, created_at, updated_at
+		SELECT `+runColumns+`
 		FROM runs
 		WHERE id = $1`, id)
 	return optionalRow(scanRun(row))
@@ -304,19 +288,15 @@ func (s *PostgresStore) GetRun(id string) (domain.Run, bool, error) {
 
 func (s *PostgresStore) GetRunInWorkspace(workspaceID string, id string) (domain.Run, bool, error) {
 	row := s.db.QueryRow(`
-		SELECT id, workspace_id::text, agent_id, conversation_id, status, error, runtime_snapshot, completion_contract, verification_status, started_at, execution_started_at, active_runtime_ms, heartbeat_at, completed_at, created_at, updated_at
+		SELECT `+runColumns+`
 		FROM runs WHERE id = $1 AND workspace_id = $2`, id, NormalizeWorkspaceID(workspaceID))
 	return optionalRow(scanRun(row))
 }
 
 func (s *PostgresStore) ListRunsByWorkspace(workspaceID string) ([]domain.Run, error) {
-	rows, err := s.db.Query(`
-		SELECT id, workspace_id, agent_id, conversation_id, status, error, runtime_snapshot, completion_contract, verification_status, started_at, execution_started_at, active_runtime_ms, heartbeat_at, completed_at, created_at, updated_at
+	return queryRows(s.db, scanRun, `
+		SELECT `+runColumns+`
 		FROM runs WHERE workspace_id = $1 ORDER BY created_at DESC`, NormalizeWorkspaceID(workspaceID))
-	if err != nil {
-		return nil, err
-	}
-	return collectRows(rows, scanRun)
 }
 
 func (s *PostgresStore) scanRunQuery(query string, args ...any) (domain.Run, error) {
@@ -329,88 +309,30 @@ func (s *PostgresStore) scanRunQuery(query string, args ...any) (domain.Run, err
 
 func scanRun(row scanner) (domain.Run, error) {
 	var run domain.Run
-	var status string
-	var errorMessage sql.NullString
-	var startedAt sql.NullTime
-	var executionStartedAt sql.NullTime
-	var heartbeatAt sql.NullTime
-	var completedAt sql.NullTime
-	var snapshotJSON []byte
-	var contractJSON []byte
-	var verificationStatus string
-	if err := row.Scan(&run.ID, &run.WorkspaceID, &run.AgentID, &run.ConversationID, &status, &errorMessage, &snapshotJSON, &contractJSON, &verificationStatus, &startedAt, &executionStartedAt, &run.ActiveRuntimeMS, &heartbeatAt, &completedAt, &run.CreatedAt, &run.UpdatedAt); err != nil {
+	var message sql.NullString
+	if err := row.Scan(&run.ID, &run.WorkspaceID, &run.AgentID, &run.ConversationID, &run.Status, &message,
+		jsonColumn{&run.RuntimeSnapshot}, jsonColumn{&run.CompletionContract}, &run.VerificationStatus, &run.StartedAt, &run.ExecutionStartedAt,
+		&run.ActiveRuntimeMS, &run.HeartbeatAt, &run.CompletedAt, &run.CreatedAt, &run.UpdatedAt); err != nil {
 		return domain.Run{}, err
 	}
-	if len(contractJSON) > 0 && string(contractJSON) != "null" {
-		var contract domain.CompletionContract
-		if err := json.Unmarshal(contractJSON, &contract); err != nil {
-			return domain.Run{}, err
-		}
-		run.CompletionContract = &contract
-	}
-	run.VerificationStatus = domain.VerificationStatus(verificationStatus)
+	run.Error = message.String
 	if run.VerificationStatus == "" {
 		run.VerificationStatus = domain.VerificationNotRequired
-	}
-	if len(snapshotJSON) > 0 && string(snapshotJSON) != "null" {
-		var snapshot domain.RuntimeSnapshot
-		if err := json.Unmarshal(snapshotJSON, &snapshot); err != nil {
-			return domain.Run{}, err
-		}
-		run.RuntimeSnapshot = &snapshot
-	}
-	run.Status = domain.RunStatus(status)
-	if errorMessage.Valid {
-		run.Error = errorMessage.String
-	}
-	if startedAt.Valid {
-		run.StartedAt = &startedAt.Time
-	}
-	if executionStartedAt.Valid {
-		run.ExecutionStartedAt = &executionStartedAt.Time
-	}
-	if heartbeatAt.Valid {
-		run.HeartbeatAt = &heartbeatAt.Time
-	}
-	if completedAt.Valid {
-		run.CompletedAt = &completedAt.Time
 	}
 	return run, nil
 }
 
 func scanVerificationEvidence(row scanner) (domain.VerificationEvidence, error) {
 	var item domain.VerificationEvidence
-	var verifierType string
-	var status string
-	var details []byte
-	var artifactIDs []byte
-	var exitCode sql.NullInt64
 	if err := row.Scan(&item.ID, &item.RunID, &item.StageID, &item.ContractID,
-		&item.ContractVersion, &item.VerifierID, &verifierType, &item.VerifierVersion,
-		&item.Attempt, &item.SubjectHash, &item.SnapshotHash, &status, &item.StartedAt,
-		&item.CompletedAt, &item.DurationMS, &exitCode, &item.Summary, &details, &artifactIDs,
-		&item.SupersedesEvidenceID); err != nil {
+		&item.ContractVersion, &item.VerifierID, &item.VerifierType, &item.VerifierVersion,
+		&item.Attempt, &item.SubjectHash, &item.SnapshotHash, &item.Status, &item.StartedAt,
+		&item.CompletedAt, &item.DurationMS, &item.ExitCode, &item.Summary,
+		jsonColumn{&item.Details}, jsonColumn{&item.ArtifactIDs}, &item.SupersedesEvidenceID); err != nil {
 		return domain.VerificationEvidence{}, err
-	}
-	item.VerifierType = domain.VerifierType(verifierType)
-	item.Status = domain.VerificationStatus(status)
-	if exitCode.Valid {
-		value := int(exitCode.Int64)
-		item.ExitCode = &value
-	}
-	item.Details = map[string]any{}
-	if len(details) > 0 {
-		if err := json.Unmarshal(details, &item.Details); err != nil {
-			return domain.VerificationEvidence{}, err
-		}
 	}
 	if item.Details == nil {
 		item.Details = map[string]any{}
-	}
-	if len(artifactIDs) > 0 {
-		if err := json.Unmarshal(artifactIDs, &item.ArtifactIDs); err != nil {
-			return domain.VerificationEvidence{}, err
-		}
 	}
 	return item, nil
 }

@@ -99,14 +99,7 @@ type Summary struct {
 	MeanLatencyMS        float64  `json:"mean_latency_ms"`
 }
 
-type Comparison struct {
-	Mode             string             `json:"mode"`
-	Comparable       bool               `json:"comparable"`
-	ChangedVariables []string           `json:"changed_variables"`
-	Reasons          []string           `json:"reasons"`
-	Regressions      []string           `json:"regressions"`
-	Deltas           map[string]float64 `json:"deltas"`
-}
+type Comparison = evalreport.Comparison
 
 type Report struct {
 	evalreport.Identity

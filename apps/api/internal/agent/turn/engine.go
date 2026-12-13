@@ -108,14 +108,10 @@ func (e *Engine) Execute(ctx context.Context, request Request, handler EventHand
 	modelCtx = eventpkg.WithScope(modelCtx, eventpkg.Scope{ConversationID: request.ConversationID, RunID: request.RunID, StageID: request.StepID, TurnID: request.TurnID})
 	modelCtx = budget.WithScope(modelCtx, budget.Scope{StageID: request.StepID, TurnID: request.TurnID})
 	result, err := e.model.Execute(modelCtx, request, func(item ModelEvent) {
-		t := item.Type
-		if t == "" {
-			t = EventModelDelta
+		if item.Type == "" {
+			item.Type = EventModelDelta
 		}
-		publish(Event{Type: t, RunID: request.RunID, StepID: request.StepID, Delta: item.Delta, Reset: item.Reset,
-			DisplayText: item.DisplayText, DisplayTruncated: item.DisplayTruncated,
-			ModelCallID: item.ModelCallID, Attempt: item.Attempt,
-			ToolName: item.ToolName, ToolCallID: item.ToolCallID, Error: item.Error, Reasoning: item.Reasoning})
+		publish(Event{RunID: request.RunID, StepID: request.StepID, ModelEvent: item})
 	})
 	if output != nil {
 		status := "final"
@@ -139,48 +135,31 @@ func (e *Engine) Execute(ctx context.Context, request Request, handler EventHand
 		if errors.Is(err, context.Canceled) || errors.Is(ctx.Err(), context.Canceled) {
 			result.StopReason = StopCanceled
 		}
-		failed := Event{RunID: request.RunID, StepID: request.StepID, Result: &result, Error: err.Error(), Cause: err}
-		failed.Type = EventModelFailed
-		emit(handler, failed)
-		failed.Type = EventTurnFailed
-		publish(failed)
+		base.Result, base.Error, base.Cause = &result, err.Error(), err
+		emit(handler, withType(base, EventModelFailed))
+		publish(withType(base, EventTurnFailed))
 		return result, err
 	}
 	result.Output = strings.TrimSpace(result.Output)
 	if result.StopReason == "" {
 		result.StopReason = StopCompleted
 	}
-	emit(handler, Event{Type: EventModelFinished, RunID: request.RunID, StepID: request.StepID, Result: &result})
-	publish(Event{Type: EventTurnCompleted, RunID: request.RunID, StepID: request.StepID, Result: &result})
+	base.Result = &result
+	emit(handler, withType(base, EventModelFinished))
+	publish(withType(base, EventTurnCompleted))
 	return result, sinkErr
 }
 
+func withType(item Event, eventType EventType) Event { item.Type = eventType; return item }
+
 func unifiedEventType(value EventType) domain.RunEventType {
+	// Only the live callback uses "finished" instead of "completed".
 	switch value {
-	case EventTurnStarted:
-		return domain.EventTurnStarted
-	case EventTurnCompleted:
-		return domain.EventTurnCompleted
-	case EventTurnFailed:
-		return domain.EventTurnFailed
-	case EventModelStarted:
-		return domain.EventModelStarted
-	case EventModelDelta:
-		return domain.EventModelDelta
-	case EventModelReasoning:
-		return domain.EventModelReasoning
 	case EventModelFinished:
 		return domain.EventModelCompleted
-	case EventModelFailed:
-		return domain.EventModelFailed
-	case EventToolStarted:
-		return domain.EventToolStarted
 	case EventToolFinished:
 		return domain.EventToolCompleted
-	case EventToolFailed:
-		return domain.EventToolFailed
 	default:
 		return domain.RunEventType(value)
 	}
 }
-func withType(item Event, eventType EventType) Event { item.Type = eventType; return item }

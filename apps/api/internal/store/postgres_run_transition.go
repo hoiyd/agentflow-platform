@@ -1,6 +1,7 @@
 package store
 
 import (
+	"context"
 	"database/sql"
 	"encoding/json"
 	"errors"
@@ -9,22 +10,33 @@ import (
 	"agentflow-platform/apps/api/internal/domain"
 )
 
+// Transition and repair both lock the event stream before the Run row.
+func lockRunForTransition(tx *sql.Tx, id string) (domain.Run, error) {
+	if err := lockRunEvents(context.Background(), tx, id); err != nil {
+		return domain.Run{}, err
+	}
+	run, err := scanRun(tx.QueryRow(`SELECT `+runColumns+` FROM runs WHERE id=$1 FOR UPDATE`, id))
+	if errors.Is(err, sql.ErrNoRows) {
+		return domain.Run{}, ErrNotFound("run")
+	}
+	return run, err
+}
+
+func appendTransitionEvent(tx *sql.Tx, event domain.RunEvent) error {
+	payload, err := json.Marshal(event.Payload)
+	if err != nil {
+		return err
+	}
+	return appendRunEvent(context.Background(), tx, &event, payload)
+}
+
 func (s *PostgresStore) TransitionRun(request domain.RunTransition) (domain.RunTransitionResult, error) {
 	tx, err := s.db.Begin()
 	if err != nil {
 		return domain.RunTransitionResult{}, err
 	}
 	defer tx.Rollback()
-	// Match event, clarification and repair lock order: event stream, then Run.
-	if _, err := tx.Exec(`SELECT pg_advisory_xact_lock(hashtext($1))`, request.RunID); err != nil {
-		return domain.RunTransitionResult{}, err
-	}
-	run, err := scanRun(tx.QueryRow(`SELECT id, workspace_id, agent_id, conversation_id, status, error,
-		runtime_snapshot, completion_contract, verification_status, started_at, execution_started_at,
-		active_runtime_ms, heartbeat_at, completed_at, created_at, updated_at FROM runs WHERE id=$1 FOR UPDATE`, request.RunID))
-	if errors.Is(err, sql.ErrNoRows) {
-		return domain.RunTransitionResult{}, ErrNotFound("run")
-	}
+	run, err := lockRunForTransition(tx, request.RunID)
 	if err != nil {
 		return domain.RunTransitionResult{}, err
 	}
@@ -37,12 +49,7 @@ func (s *PostgresStore) TransitionRun(request domain.RunTransition) (domain.RunT
 		return result, err
 	}
 	for _, event := range result.Events {
-		payload, err := json.Marshal(event.Payload)
-		if err != nil {
-			return domain.RunTransitionResult{}, err
-		}
-		if _, err := tx.Exec(`INSERT INTO run_events (id,run_id,conversation_id,type,schema_version,sequence,payload,timestamp)
-			VALUES ($1,$2,$3,$4,$5,$6,$7,$8)`, event.ID, event.RunID, event.ConversationID, event.Type, event.SchemaVersion, event.Sequence, payload, event.Timestamp); err != nil {
+		if err := appendTransitionEvent(tx, event); err != nil {
 			return domain.RunTransitionResult{}, err
 		}
 	}

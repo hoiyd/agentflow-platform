@@ -41,39 +41,6 @@ type Application struct {
 	compaction interface{ CloseCompaction(context.Context) error }
 }
 
-func New(cfg config.Config, options ...Option) (*Application, error) {
-	if err := cfg.ValidateRunCosts(); err != nil {
-		return nil, err
-	}
-	var settings applicationOptions
-	for _, option := range options {
-		option(&settings)
-	}
-	dependencies, err := buildDependencies(cfg, settings)
-	if err != nil {
-		return nil, err
-	}
-
-	return &Application{
-		config:         cfg,
-		store:          dependencies.store,
-		memoryProvider: dependencies.memoryProvider,
-		runController:  dependencies.runController,
-		requestLimiter: dependencies.requestLimiter,
-		sandboxRunner:  dependencies.sandboxRunner,
-		telemetry:      dependencies.telemetry,
-		mcpAdapter:     dependencies.mcpAdapter,
-		mcpConnections: dependencies.mcpConnections,
-		coldStart:      dependencies.coldStart,
-		compaction:     dependencies.compaction,
-		server: &http.Server{
-			Addr:              serverAddress(cfg),
-			Handler:           dependencies.handler.Routes(),
-			ReadHeaderTimeout: 5 * time.Second,
-		},
-	}, nil
-}
-
 // ServeHTTP permits embedding the same production composition in a local host.
 func (a *Application) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	a.server.Handler.ServeHTTP(w, r)

@@ -50,8 +50,7 @@ func FromEvents(events []domain.RunEvent) Catalog {
 				URL   string `json:"url"`
 			} `json:"results"`
 		}
-		encoded, err := json.Marshal(event.Payload["result"])
-		if err != nil || json.Unmarshal(encoded, &result) != nil {
+		if domain.DecodeEventValue(event.Payload["result"], &result) != nil {
 			continue
 		}
 		for index, item := range result.Results {

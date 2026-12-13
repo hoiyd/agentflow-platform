@@ -144,8 +144,7 @@ func (s *KnowledgeBase) readTool(ctx context.Context, storage ToolStore, args js
 			continue
 		}
 		var output domain.KnowledgeToolSearchResult
-		data, _ := json.Marshal(event.Payload["result"])
-		if json.Unmarshal(data, &output) != nil {
+		if domain.DecodeEventValue(event.Payload["result"], &output) != nil {
 			continue
 		}
 		for _, item := range output.Items {

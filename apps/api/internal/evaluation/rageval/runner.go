@@ -105,7 +105,7 @@ func Run(ctx context.Context, opts Options) (Report, error) {
 	}
 	report := Report{Identity: evalreport.Identity{ReportFormat: evalreport.Format, EvaluationKind: evaluationKind,
 		DatasetID: dataset.ID, DatasetVersion: dataset.Version, DatasetHash: datasetHash,
-		GitRevision: normalizedRevision(opts.Revision), StartedAt: startedAt}, SchemaVersion: SchemaVersion,
+		GitRevision: evalreport.NormalizeRevision(opts.Revision), StartedAt: startedAt}, SchemaVersion: SchemaVersion,
 		Corpus: CorpusIdentity{DatasetID: manifest.DatasetID, Version: manifest.Version, Hash: corpusHash, Documents: len(documents)},
 		Config: Config{TopK: opts.TopK, MinSimilarity: opts.MinSimilarity,
 			MinimumEvidenceCoverage: opts.MinimumEvidenceCoverage, Chunker: rag.DocumentChunkerVersion, RetrievalMode: opts.RetrievalMode},
@@ -152,9 +152,6 @@ func Run(ctx context.Context, opts Options) (Report, error) {
 		report.Samples = append(report.Samples, sample)
 	}
 	report.QueryDurationMS = time.Since(queryStarted).Milliseconds()
-	report.Summary = summarize(report.Samples)
-	report.SplitSummaries = summarizeSplits(report.Samples)
-	report.Gate = gate(report.Samples)
 	finishReport(&report, embedder)
 	return report, nil
 }
@@ -164,32 +161,20 @@ func finishIndexFailure(report *Report, dataset domain.RAGGoldenDataset, err err
 	message, _ := redaction.Text(err.Error())
 	report.IndexBuild.Status, report.IndexBuild.ErrorCode, report.IndexBuild.Error = "failed", info.Code, message
 	for _, evaluationCase := range dataset.Cases {
-		classification := "gating"
-		if contains(evaluationCase.Tags, "non-blocking") {
-			classification = "diagnostic"
-		}
 		search, _ := rag.EvaluationSearch(domain.RAGEvaluationRunRequest{TopK: report.Config.TopK, MinSimilarity: report.Config.MinSimilarity}, evaluationCase) // Dataset already preflighted.
 		report.Samples = append(report.Samples, Sample{CaseID: evaluationCase.ID, Split: evaluationSplit(evaluationCase.Tags), Evidence: rag.EvaluationEvidence(evaluationCase, search, report.StartedAt),
-			Classification: classification, Status: "not_evaluated", Answerable: evaluationCase.Answerable != nil && *evaluationCase.Answerable,
+			Classification: sampleClassification(evaluationCase.Tags), Status: "not_evaluated", Answerable: evaluationCase.Answerable != nil && *evaluationCase.Answerable,
 			ErrorCode: info.Code, Error: message, Sources: []RankedSource{}})
 	}
-	report.Summary = summarize(report.Samples)
-	report.SplitSummaries = summarizeSplits(report.Samples)
-	report.Gate = gate(report.Samples)
 }
 
 func finishReport(report *Report, embedder *evaluationEmbedder) {
+	report.Summary, report.Gate = summarize(report.Samples)
+	report.SplitSummaries = summarizeSplits(report.Samples)
 	identity, usage := embedder.report()
 	if report.Pipeline.Embedding.Provider == "" {
 		report.Pipeline.Embedding = identity
 	}
 	report.EmbeddingProfile.Usage = usage
 	report.CompletedAt = time.Now().UTC()
-}
-
-func normalizedRevision(value string) string {
-	if strings.TrimSpace(value) == "" {
-		return "unknown"
-	}
-	return strings.TrimSpace(value)
 }

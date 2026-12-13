@@ -48,11 +48,11 @@ func TestPostgresDocumentLifecycleMigrationAndRecall(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer func() { s.Close() }()
-	upgraded, _, ok, err := s.GetDocument(legacy.ID)
+	upgraded, _, ok, err := s.GetDocumentInWorkspace(w.ID, legacy.ID)
 	if err != nil || !ok || upgraded.Lifecycle.Status != "active" || upgraded.Lifecycle.ValidUntil != "" || upgraded.Metadata["status"] != "withdrawn" {
 		t.Fatalf("migration reinterpreted legacy labels: %+v %v", upgraded, err)
 	}
-	if err := s.DeleteDocument(legacy.ID); err != nil {
+	if err := s.DeleteDocumentInWorkspace(w.ID, legacy.ID); err != nil {
 		t.Fatal(err)
 	}
 	for i := 0; i < 24; i++ {
@@ -84,7 +84,7 @@ func TestPostgresDocumentLifecycleMigrationAndRecall(t *testing.T) {
 		t.Fatal("missing lifecycle on list")
 	}
 	var chunks []domain.DocumentChunk
-	_, chunks, _, err = s.GetDocument(active.ID)
+	_, chunks, _, err = s.GetDocumentInWorkspace(w.ID, active.ID)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -132,7 +132,7 @@ func TestPostgresDocumentLifecycleMigrationAndRecall(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	loaded, _, ok, err := s.GetDocument(active.ID)
+	loaded, _, ok, err := s.GetDocumentInWorkspace(w.ID, active.ID)
 	if err != nil || !ok || loaded.Lifecycle != active.Lifecycle || loaded.EmbeddingCount != active.EmbeddingCount {
 		t.Fatalf("restart lost lifecycle/index: %+v %v", loaded, err)
 	}
@@ -145,7 +145,7 @@ func TestPostgresDocumentLifecycleMigrationAndRecall(t *testing.T) {
 	if _, err := db.Exec(`UPDATE documents SET lifecycle='{"status":null}' WHERE id=$1`, active.ID); err != nil {
 		t.Fatal(err)
 	}
-	if _, _, _, err := s.GetDocument(active.ID); err == nil {
+	if _, _, _, err := s.GetDocumentInWorkspace(w.ID, active.ID); err == nil {
 		t.Fatal("corrupt lifecycle decoded as active")
 	}
 }

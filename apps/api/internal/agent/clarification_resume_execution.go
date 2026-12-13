@@ -21,8 +21,7 @@ func (r *Runtime) resumeClarificationHumanInput(ctx, executionCtx context.Contex
 	}
 	prepared := PreparedCollaborationRun{WorkerAgent: restored.agent, Run: run}
 	release()
-	resumed, failures := r.runAutonomousFromState(ctx, prepared, firstAutonomousTask(steps), rebuildAutonomousState(steps, step))
-	return forwardResumedEvents(resumed, failures, events)
+	return r.runAutonomousFromState(ctx, prepared, firstAutonomousTask(steps), rebuildAutonomousState(steps, step), events)
 }
 
 func (r *Runtime) resumeClarificationTool(ctx, executionCtx context.Context, run domain.Run, record domain.Clarification, saved clarificationCheckpoint, plan clarificationResumePlan, release func(), events chan<- domain.RunEvent) error {

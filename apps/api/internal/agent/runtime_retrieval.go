@@ -5,6 +5,7 @@ import (
 	"strings"
 
 	"agentflow-platform/apps/api/internal/domain"
+	"agentflow-platform/apps/api/internal/event"
 	"agentflow-platform/apps/api/internal/failure"
 	memorypkg "agentflow-platform/apps/api/internal/memory"
 	"agentflow-platform/apps/api/internal/rag"
@@ -211,11 +212,9 @@ func (r *Runtime) retrieveContext(ctx context.Context, runID string, query retri
 	payload["memory_count"] = len(memories)
 	payload["chunk_count"] = len(chunks)
 	payload["matched_chunk_count"] = len(matchedChunks)
-	for key, value := range retrievalTracePayload(memories, chunks) {
-		payload[key] = value
-	}
+	event.RuntimeRetrieval.AddTo(payload, memories, chunks)
 	if len(matchedChunks) > 0 {
-		payload["matched_chunks"] = retrievedChunkTraceItems(matchedChunks)
+		payload["matched_chunks"] = event.RuntimeRetrieval.Chunks(matchedChunks)
 	}
 	r.publishRetrievalEvent(ctx, domain.EventRetrievalCompleted, runID, conversationID, query.StageID, payload)
 	return memories, chunks
@@ -225,66 +224,6 @@ func (r *Runtime) publishRetrievalEvent(ctx context.Context, eventType domain.Ru
 	_ = r.runEventSink().Publish(ctx, domain.RunEvent{
 		Type: eventType, RunID: runID, ConversationID: conversationID, StageID: stageID, Payload: payload,
 	})
-}
-
-func retrievalTracePayload(memories []domain.RetrievedMemory, chunks []domain.RetrievedDocumentChunk) map[string]any {
-	payload := map[string]any{}
-	if len(memories) > 0 {
-		items := make([]map[string]any, 0, len(memories))
-		for _, memory := range memories {
-			items = append(items, map[string]any{
-				"id":         memory.Memory.ID,
-				"kind":       memory.Memory.Kind,
-				"content":    truncateRuntimeText(memory.Memory.Content, 1200),
-				"metadata":   memory.Memory.Metadata,
-				"similarity": memory.Similarity,
-				"score":      memory.Score,
-			})
-		}
-		payload["retrieved_memories"] = items
-	}
-	if len(chunks) > 0 {
-		payload["retrieved_chunks"] = retrievedChunkTraceItems(chunks)
-	}
-	return payload
-}
-
-func retrievedChunkTraceItems(chunks []domain.RetrievedDocumentChunk) []map[string]any {
-	items := make([]map[string]any, 0, len(chunks))
-	for _, chunk := range chunks {
-		items = append(items, map[string]any{
-			"source_id":          chunk.SourceID,
-			"document_id":        chunk.Document.ID,
-			"document_title":     chunk.Document.Title,
-			"document_version":   chunk.Chunk.DocumentVersion,
-			"chunk_id":           chunk.Chunk.ID,
-			"parent_id":          chunk.Chunk.ParentID,
-			"section_path":       chunk.Chunk.SectionPath,
-			"start_offset":       chunk.Chunk.StartOffset,
-			"end_offset":         chunk.Chunk.EndOffset,
-			"content_hash":       chunk.Chunk.ContentHash,
-			"chunk_index":        chunk.Chunk.ChunkIndex,
-			"content":            truncateRuntimeText(chunk.Chunk.Content, 1600),
-			"metadata":           chunk.Chunk.Metadata,
-			"similarity":         chunk.Similarity,
-			"score":              chunk.Score,
-			"vector_rank":        chunk.VectorRank,
-			"lexical_rank":       chunk.LexicalRank,
-			"lexical_score":      chunk.LexicalScore,
-			"rrf_score":          chunk.RRFScore,
-			"fusion_rank":        chunk.FusionRank,
-			"rerank_rank":        chunk.RerankRank,
-			"rerank_score":       chunk.RerankScore,
-			"confidence":         chunk.Confidence,
-			"filter_reason":      chunk.FilterReason,
-			"context_role":       chunk.ContextRole,
-			"matched_chunk_id":   chunk.MatchedChunkID,
-			"source_chunk_ids":   chunk.SourceChunkIDs,
-			"matched_chunk_ids":  chunk.MatchedChunkIDs,
-			"merged_chunk_count": chunk.MergedChunkCount,
-		})
-	}
-	return items
 }
 
 func truncateRuntimeText(value string, limit int) string {

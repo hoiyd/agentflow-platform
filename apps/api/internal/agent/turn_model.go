@@ -11,6 +11,7 @@ import (
 	"agentflow-platform/apps/api/internal/budget"
 	"agentflow-platform/apps/api/internal/contextassembly"
 	"agentflow-platform/apps/api/internal/domain"
+	"agentflow-platform/apps/api/internal/event"
 	"agentflow-platform/apps/api/internal/failure"
 	"agentflow-platform/apps/api/internal/inference/provider"
 	"agentflow-platform/apps/api/internal/skill"
@@ -245,9 +246,7 @@ func (m runtimeTurnModel) executeText(ctx context.Context, request turn.Request,
 	for key, value := range request.Metadata {
 		payload[key] = value
 	}
-	for key, value := range retrievalTracePayload(request.Context.Memories, request.Context.Chunks) {
-		payload[key] = value
-	}
+	event.RuntimeRetrieval.AddTo(payload, request.Context.Memories, request.Context.Chunks)
 	prepared, err := client.PrepareText(ctx, request.SystemPrompt, request.Input)
 	if err != nil {
 		return turn.Result{}, err

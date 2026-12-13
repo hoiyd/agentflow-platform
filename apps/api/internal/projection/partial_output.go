@@ -1,7 +1,6 @@
 package projection
 
 import (
-	"encoding/json"
 	"sort"
 
 	"agentflow-platform/apps/api/internal/domain"
@@ -18,8 +17,7 @@ func buildPartialOutputs(run domain.Run, events []domain.RunEvent) []domain.Part
 			continue
 		}
 		var item domain.PartialOutput
-		data, err := json.Marshal(event.Payload)
-		if err != nil || json.Unmarshal(data, &item) != nil {
+		if domain.DecodeEventValue(event.Payload, &item) != nil {
 			continue
 		}
 		item.RunID, item.StageID, item.TurnID, item.Sequence = event.RunID, event.StageID, event.TurnID, event.Sequence

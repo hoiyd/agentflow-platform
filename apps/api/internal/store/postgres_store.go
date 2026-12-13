@@ -3,7 +3,10 @@ package store
 import (
 	"context"
 	"database/sql"
+	"database/sql/driver"
+	"encoding/json"
 	"errors"
+	"fmt"
 	"strconv"
 	"strings"
 	"time"
@@ -66,6 +69,26 @@ type scanner interface {
 	Scan(dest ...any) error
 }
 
+// SQL NULL leaves the destination untouched; JSON null is decoded normally.
+type jsonColumn struct{ value any }
+
+func (c jsonColumn) Scan(src any) error {
+	switch data := src.(type) {
+	case nil:
+		return nil
+	case []byte:
+		return json.Unmarshal(data, c.value)
+	case string:
+		return json.Unmarshal([]byte(data), c.value)
+	default:
+		return fmt.Errorf("unexpected JSON column type %T", src)
+	}
+}
+
+func (c jsonColumn) Value() (driver.Value, error) {
+	return json.Marshal(c.value)
+}
+
 func optionalRow[T any](item T, err error) (T, bool, error) {
 	if err != nil {
 		var zero T
@@ -75,6 +98,18 @@ func optionalRow[T any](item T, err error) (T, bool, error) {
 		return zero, false, err
 	}
 	return item, true, nil
+}
+
+type rowQueryer interface {
+	Query(string, ...any) (*sql.Rows, error)
+}
+
+func queryRows[T any](db rowQueryer, scan func(scanner) (T, error), query string, args ...any) ([]T, error) {
+	rows, err := db.Query(query, args...)
+	if err != nil {
+		return nil, err
+	}
+	return collectRows(rows, scan)
 }
 
 func collectRows[T any](rows *sql.Rows, scan func(scanner) (T, error)) ([]T, error) {

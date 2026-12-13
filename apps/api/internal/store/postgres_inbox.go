@@ -65,13 +65,9 @@ func lockInboxScope(ctx context.Context, tx *sql.Tx, owner, workspace, conversat
 
 func scanInput(row scanner) (domain.RunInput, error) {
 	var item domain.RunInput
-	var request []byte
-	err := row.Scan(&item.ID, &item.ConversationID, &item.RunID, &request, &item.Status, &item.AppliedRunID, &item.StageID, &item.TurnID, &item.CreatedAt, &item.ExpiresAt, &item.AppliedAt)
-	if err != nil {
-		return item, err
-	}
 	var input domain.RunInputRequest
-	if err = json.Unmarshal(request, &input); err != nil {
+	if err := row.Scan(&item.ID, &item.ConversationID, &item.RunID, jsonColumn{&input}, &item.Status,
+		&item.AppliedRunID, &item.StageID, &item.TurnID, &item.CreatedAt, &item.ExpiresAt, &item.AppliedAt); err != nil {
 		return item, err
 	}
 	item.Kind = input.Kind

@@ -102,6 +102,14 @@ func acquire(ctx context.Context, reservation *concurrency.Reservation, conversa
 	return nil, commandError(reason, err)
 }
 
+func (c Commands) acquireRunConversation(ctx context.Context, conversation string) (func(), error) {
+	reservation, err := c.reserve(nil)
+	if err != nil {
+		return nil, err
+	}
+	return acquire(ctx, reservation, conversation)
+}
+
 func (c Commands) afterRelease(ctx context.Context, scope Scope, conversation string) {
 	if c.AfterRelease != nil {
 		c.AfterRelease(context.WithoutCancel(ctx), scope, conversation)

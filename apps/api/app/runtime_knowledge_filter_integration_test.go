@@ -136,7 +136,7 @@ func TestProductionRuntimeKnowledgeFilter(t *testing.T) {
 	}
 	var filter domain.MetadataFilter
 	withdraw = func() error {
-		current, _, ok, err := s.GetDocument(eligible.ID)
+		current, _, ok, err := s.GetDocumentInWorkspace(workspace, eligible.ID)
 		if err != nil {
 			return err
 		}
@@ -333,7 +333,7 @@ func TestProductionRuntimeKnowledgeFilter(t *testing.T) {
 			t.Fatal(err)
 		}
 		if corruption == "withdrawn" || corruption == "withdraw_after_start" {
-			_, chunks, _, err := s.GetDocument(eligible.ID)
+			_, chunks, _, err := s.GetDocumentInWorkspace(workspace, eligible.ID)
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -388,7 +388,7 @@ func TestProductionRuntimeKnowledgeFilter(t *testing.T) {
 			resumable = updated
 		}
 		if corruption == "withdrawn" || corruption == "withdraw_after_start" {
-			eligible, _, _, err = s.GetDocument(eligible.ID)
+			eligible, _, _, err = s.GetDocumentInWorkspace(workspace, eligible.ID)
 			if err != nil {
 				t.Fatal(err)
 			}

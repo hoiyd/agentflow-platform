@@ -1,6 +1,6 @@
 import type { components } from "./api-contract.gen";
-import { apiArray, apiObject, apiRequest } from "./api-client";
-import { readChatEventStream } from "./run-stream";
+import { apiArray, apiObject, jsonRequest } from "./api-client";
+import { requestChatEventStream } from "./run-stream";
 import type { ChatEvent } from "./api-types";
 
 export type ToolApproval = components["schemas"]["ToolApproval"];
@@ -12,14 +12,11 @@ export function listToolApprovals(run: string, signal?: AbortSignal): Promise<To
 }
 
 export function decideToolApproval(run: string, id: string, input: ToolApprovalDecision, signal?: AbortSignal): Promise<ToolApproval> {
-  return apiObject(`${path(run)}/${encodeURIComponent(id)}/decision`, {
-    method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(input), signal
-  }, { errorMessage: "Failed to save Tool approval", includeErrorBody: true }, "Tool approval receipt");
+  return apiObject(`${path(run)}/${encodeURIComponent(id)}/decision`, jsonRequest("POST", input, signal),
+    { errorMessage: "Failed to save Tool approval", includeErrorBody: true }, "Tool approval receipt");
 }
 
 export async function resumeToolApproval(run: string, id: string, onEvent: (event: ChatEvent) => void, signal?: AbortSignal): Promise<void> {
-  const response = await apiRequest(`${path(run)}/${encodeURIComponent(id)}/resume`, { method: "POST", signal }, {
-    errorMessage: "Failed to resume approved Tool call", includeErrorBody: true, requireBody: true
-  });
-  await readChatEventStream(response, onEvent);
+  return requestChatEventStream(`${path(run)}/${encodeURIComponent(id)}/resume`, { method: "POST", signal },
+    { errorMessage: "Failed to resume approved Tool call", includeErrorBody: true }, onEvent);
 }

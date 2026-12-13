@@ -1,7 +1,6 @@
 package projection
 
 import (
-	"encoding/json"
 	"sort"
 
 	"agentflow-platform/apps/api/internal/domain"
@@ -21,8 +20,7 @@ func buildToolProgress(run domain.Run, events []domain.RunEvent) []domain.ToolPr
 		switch event.Type {
 		case domain.EventToolProgress:
 			var update domain.ToolProgressUpdate
-			data, err := json.Marshal(event.Payload)
-			if err != nil || json.Unmarshal(data, &update) != nil || update.Validate() != nil || call == "" {
+			if domain.DecodeEventValue(event.Payload, &update) != nil || update.Validate() != nil || call == "" {
 				continue
 			}
 			if _, exists := items[key]; !exists && len(items) == 32 {

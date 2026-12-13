@@ -123,12 +123,12 @@ func TestModelRequestManifestProjectionHelpers(t *testing.T) {
 		{Source: "history", Selected: false, EstimatedTokens: 3},
 		{Source: "ignored", Selected: true, EstimatedTokens: 0},
 	}}
-	selected, excluded := manifestTokenBreakdown(manifest)
+	selected, excluded := manifest.TokensBySource(true), manifest.TokensBySource(false)
 	if selected["system"] != 2 || excluded["history"] != 3 || len(selected) != 1 {
 		t.Fatalf("unexpected breakdown: selected=%#v excluded=%#v", selected, excluded)
 	}
-	if equalIntMap(map[string]int{"system": 1}, map[string]int{}) ||
-		equalIntMap(map[string]int{"system": 1}, map[string]int{"system": 2}) {
+	if capture.SameTokenBreakdown(map[string]int{"system": 1}, map[string]int{}) ||
+		capture.SameTokenBreakdown(map[string]int{"system": 1}, map[string]int{"system": 2}) {
 		t.Fatal("different source maps should not match")
 	}
 
@@ -139,7 +139,10 @@ func TestModelRequestManifestProjectionHelpers(t *testing.T) {
 		{Type: domain.EventContextAssembled, Payload: map[string]any{"manifest": domain.ContextManifest{}}},
 		{Type: domain.EventContextAssembled, Payload: map[string]any{"manifest": manifest}},
 	}
-	manifests := modelRequestManifests(events)
+	manifests, err := capture.InspectRequests(domain.Run{}, nil, events)
+	if err == nil {
+		t.Fatal("missing snapshot should report a violation without losing manifests")
+	}
 	if len(manifests) != 1 || manifests[manifest.ID].ID != manifest.ID {
 		t.Fatalf("unexpected manifests: %#v", manifests)
 	}

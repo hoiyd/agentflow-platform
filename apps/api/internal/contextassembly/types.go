@@ -151,49 +151,33 @@ func DefaultConfig() domain.ContextAssemblyConfig {
 
 func NormalizeConfig(config domain.ContextAssemblyConfig) domain.ContextAssemblyConfig {
 	defaults := DefaultConfig()
+	positiveOr := func(value, fallback int) int {
+		if value > 0 {
+			return value
+		}
+		return fallback
+	}
 	if config.AssemblerVersion == "" {
 		config.AssemblerVersion = defaults.AssemblerVersion
 	}
-	if config.ContextWindowTokens <= 0 {
-		config.ContextWindowTokens = defaults.ContextWindowTokens
-	}
-	if config.OutputReserveTokens <= 0 {
-		config.OutputReserveTokens = defaults.OutputReserveTokens
-	}
-	if config.SafetyMarginTokens <= 0 {
-		config.SafetyMarginTokens = defaults.SafetyMarginTokens
-	}
+	config.ContextWindowTokens = positiveOr(config.ContextWindowTokens, defaults.ContextWindowTokens)
+	config.OutputReserveTokens = positiveOr(config.OutputReserveTokens, defaults.OutputReserveTokens)
+	config.SafetyMarginTokens = positiveOr(config.SafetyMarginTokens, defaults.SafetyMarginTokens)
 	if config.OutputReserveTokens+config.SafetyMarginTokens >= config.ContextWindowTokens {
 		config.OutputReserveTokens = max(1, config.ContextWindowTokens/8)
 		config.SafetyMarginTokens = max(1, config.ContextWindowTokens/16)
 	}
-	if config.HistoryMaxTokens <= 0 {
-		config.HistoryMaxTokens = defaults.HistoryMaxTokens
-	}
-	if config.MemoryMaxTokens <= 0 {
-		config.MemoryMaxTokens = defaults.MemoryMaxTokens
-	}
-	if config.KnowledgeMaxTokens <= 0 {
-		config.KnowledgeMaxTokens = defaults.KnowledgeMaxTokens
-	}
-	if config.ToolResultMaxTokens <= 0 {
-		config.ToolResultMaxTokens = defaults.ToolResultMaxTokens
-	}
-	if config.HistoryRetrievalMaxResults <= 0 {
-		config.HistoryRetrievalMaxResults = defaults.HistoryRetrievalMaxResults
-	}
-	if config.HistoryRetrievalMaxChars <= 0 {
-		config.HistoryRetrievalMaxChars = defaults.HistoryRetrievalMaxChars
-	}
-	if config.HistoryRetrievalMaxTokens <= 0 {
-		config.HistoryRetrievalMaxTokens = defaults.HistoryRetrievalMaxTokens
-	}
+	config.HistoryMaxTokens = positiveOr(config.HistoryMaxTokens, defaults.HistoryMaxTokens)
+	config.MemoryMaxTokens = positiveOr(config.MemoryMaxTokens, defaults.MemoryMaxTokens)
+	config.KnowledgeMaxTokens = positiveOr(config.KnowledgeMaxTokens, defaults.KnowledgeMaxTokens)
+	config.ToolResultMaxTokens = positiveOr(config.ToolResultMaxTokens, defaults.ToolResultMaxTokens)
+	config.HistoryRetrievalMaxResults = positiveOr(config.HistoryRetrievalMaxResults, defaults.HistoryRetrievalMaxResults)
+	config.HistoryRetrievalMaxChars = positiveOr(config.HistoryRetrievalMaxChars, defaults.HistoryRetrievalMaxChars)
+	config.HistoryRetrievalMaxTokens = positiveOr(config.HistoryRetrievalMaxTokens, defaults.HistoryRetrievalMaxTokens)
 	if config.HistoryRetrievalWindow < 0 {
 		config.HistoryRetrievalWindow = defaults.HistoryRetrievalWindow
 	}
-	switch config.CompactionMode {
-	case CompactionModeOff:
-	default:
+	if config.CompactionMode != CompactionModeOff {
 		config.CompactionMode = CompactionModeAuto
 	}
 	if config.CompactionSoftThreshold <= 0 || config.CompactionSoftThreshold >= 1 {
@@ -202,15 +186,11 @@ func NormalizeConfig(config domain.ContextAssemblyConfig) domain.ContextAssembly
 	if config.CompactionHardThreshold <= config.CompactionSoftThreshold || config.CompactionHardThreshold >= 1 {
 		config.CompactionHardThreshold = defaults.CompactionHardThreshold
 	}
-	if config.CompactionRecentTokens <= 0 {
-		config.CompactionRecentTokens = defaults.CompactionRecentTokens
-	}
+	config.CompactionRecentTokens = positiveOr(config.CompactionRecentTokens, defaults.CompactionRecentTokens)
 	if config.CompactionRecentTokens >= config.HistoryMaxTokens {
 		config.CompactionRecentTokens = max(1, config.HistoryMaxTokens/4)
 	}
-	if config.CompactionSummaryMaxTokens <= 0 {
-		config.CompactionSummaryMaxTokens = defaults.CompactionSummaryMaxTokens
-	}
+	config.CompactionSummaryMaxTokens = positiveOr(config.CompactionSummaryMaxTokens, defaults.CompactionSummaryMaxTokens)
 	if config.CompactionTimeoutMS <= 0 {
 		config.CompactionTimeoutMS = defaults.CompactionTimeoutMS
 	}

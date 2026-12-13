@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"log"
+	"net/http"
 	"slices"
 	"strings"
 	"time"
@@ -28,7 +29,6 @@ import (
 	"agentflow-platform/apps/api/internal/projectguidance"
 	"agentflow-platform/apps/api/internal/rag"
 	"agentflow-platform/apps/api/internal/recovery"
-	"agentflow-platform/apps/api/internal/sandbox"
 	"agentflow-platform/apps/api/internal/skill"
 	"agentflow-platform/apps/api/internal/store"
 	"agentflow-platform/apps/api/internal/taskstate"
@@ -40,24 +40,21 @@ import (
 	"agentflow-platform/apps/api/internal/verification"
 )
 
-type applicationDependencies struct {
-	store          store.Store
-	handler        *httpapi.Handler
-	memoryProvider memorypkg.Provider
-	runController  *concurrency.RunController
-	requestLimiter *concurrency.ModelRequestLimiter
-	sandboxRunner  *sandbox.Runner
-	telemetry      *telemetry.Observer
-	mcpAdapter     *tool.MCPAdapter
-	mcpConnections *mcpconnection.Service
-	coldStart      *recovery.ColdStart
-	compaction     interface{ CloseCompaction(context.Context) error }
+func New(cfg config.Config, options ...Option) (*Application, error) {
+	if err := cfg.ValidateRunCosts(); err != nil {
+		return nil, err
+	}
+	var settings applicationOptions
+	for _, option := range options {
+		option(&settings)
+	}
+	return buildApplication(cfg, settings)
 }
 
-func buildDependencies(cfg config.Config, options applicationOptions) (applicationDependencies, error) {
+func buildApplication(cfg config.Config, options applicationOptions) (*Application, error) {
 	recallProfiles, err := memorypkg.LoadRecallProfiles(cfg.MemoryRecallConfigPath)
 	if err != nil {
-		return applicationDependencies{}, fmt.Errorf("load memory recall config: %w", err)
+		return nil, fmt.Errorf("load memory recall config: %w", err)
 	}
 	// Production owner admission is mandatory. Zero-valued Go configurations use
 	// defaults; explicit equal/larger caps would leave no shared process headroom.
@@ -70,18 +67,18 @@ func buildDependencies(cfg config.Config, options applicationOptions) (applicati
 		owner = min(2, global-1)
 	}
 	if owner < 1 || owner >= global {
-		return applicationDependencies{}, errors.New("MAX_CONCURRENT_OWNER_MODEL_REQUESTS must be positive and below MAX_CONCURRENT_MODEL_REQUESTS (at least 2)")
+		return nil, errors.New("MAX_CONCURRENT_OWNER_MODEL_REQUESTS must be positive and below MAX_CONCURRENT_MODEL_REQUESTS (at least 2)")
 	}
 	ownerWait := cfg.OwnerModelQueueWaitTimeout
 	if ownerWait <= 0 {
 		ownerWait = 30 * time.Second
 	}
-	baseStore, err := newStore(cfg)
+	workspaceStore, err := store.NewPostgresStore(cfg.DatabaseURL)
 	if err != nil {
-		return applicationDependencies{}, fmt.Errorf("create store: %w", err)
+		return nil, fmt.Errorf("create store: %w", err)
 	}
 	eventHub := event.NewHub(256)
-	appStore := newObservableStore(baseStore, eventHub)
+	appStore := newObservableStore(workspaceStore, eventHub)
 
 	cleanupStore := true
 	defer func() {
@@ -94,7 +91,7 @@ func buildDependencies(cfg config.Config, options applicationOptions) (applicati
 		ServiceName: cfg.OTelServiceName, SampleRatio: cfg.OTelSampleRatio,
 	})
 	if err != nil {
-		return applicationDependencies{}, fmt.Errorf("initialize telemetry: %w", err)
+		return nil, fmt.Errorf("initialize telemetry: %w", err)
 	}
 	if traceObserver != nil {
 		appStore.observe = traceObserver.Observe
@@ -107,13 +104,8 @@ func buildDependencies(cfg config.Config, options applicationOptions) (applicati
 		}
 	}()
 
-	workspaceStore, ok := baseStore.(*store.PostgresStore)
-	if !ok {
-		return applicationDependencies{}, errors.New("Workspace lifecycle requires PostgreSQL")
-	}
-
-	if cfg.AuthMode == "oidc" && !slices.Contains(splitOrigins(cfg.AllowedOrigins), strings.TrimSuffix(cfg.AuthWebURL, "/")) {
-		return applicationDependencies{}, errors.New("ALLOWED_ORIGINS must include AUTH_WEB_URL for OIDC browser sessions")
+	if cfg.AuthMode == "oidc" && !slices.Contains(splitCSV(cfg.AllowedOrigins), strings.TrimSuffix(cfg.AuthWebURL, "/")) {
+		return nil, errors.New("ALLOWED_ORIGINS must include AUTH_WEB_URL for OIDC browser sessions")
 	}
 	identityCtx, cancelIdentity := context.WithTimeout(context.Background(), 15*time.Second)
 	identityManager, err := identity.New(identityCtx, identity.Config{
@@ -123,12 +115,12 @@ func buildDependencies(cfg config.Config, options applicationOptions) (applicati
 	}, workspaceStore)
 	cancelIdentity()
 	if err != nil {
-		return applicationDependencies{}, fmt.Errorf("initialize identity: %w", err)
+		return nil, fmt.Errorf("initialize identity: %w", err)
 	}
 
 	coldStart, recoveryErr := recovery.PrepareColdStart(appStore, cfg.RecoveryStaleRunTimeout)
 	if recoveryErr != nil {
-		return applicationDependencies{}, fmt.Errorf("repair interrupted runs: %w", recoveryErr)
+		return nil, fmt.Errorf("repair interrupted runs: %w", recoveryErr)
 	}
 	requestLimiter := concurrency.NewModelRequestLimiter(concurrency.ModelRequestLimits{
 		MaxConcurrent:      global,
@@ -141,11 +133,11 @@ func buildDependencies(cfg config.Config, options applicationOptions) (applicati
 		Mode: domain.ModelRequestCaptureMode(cfg.ModelRequestCaptureMode), MaxBytes: cfg.ModelRequestCaptureMaxBytes,
 		Retention: cfg.ModelRequestCaptureRetention,
 	})
-	embeddingClient := newEmbeddingClient(cfg, credential.FromEnvironment("EMBEDDING_API_KEY"), requestLimiter)
-	embeddingClient.SetRequestRecorder(requestRecorder)
+	embeddingClient := openai.NewEmbeddingClient(credential.FromEnvironment("EMBEDDING_API_KEY").Reveal(), cfg.EmbeddingBaseURL, cfg.EmbeddingModel, cfg.EmbeddingDimensions, cfg.EmbeddingRequestTimeout)
+	configureModelClient(embeddingClient, cfg, requestLimiter, requestRecorder)
 	routeFile, err := routing.LoadRouteFile(cfg.ModelRouteConfigPath)
 	if err != nil {
-		return applicationDependencies{}, err
+		return nil, err
 	}
 	configured := make([]routing.Binding, 0, len(routeFile.Routes))
 	var modelLimiter requestcontrol.Limiter = requestLimiter
@@ -154,34 +146,34 @@ func buildDependencies(cfg config.Config, options applicationOptions) (applicati
 	}
 	for _, route := range routeFile.Routes {
 		if strings.TrimSpace(route.CredentialEnvironment) == "" {
-			return applicationDependencies{}, fmt.Errorf("model route %q has no credential environment reference", route.ID)
+			return nil, fmt.Errorf("model route %q has no credential environment reference", route.ID)
 		}
 		routeCredential := credential.FromEnvironment(route.CredentialEnvironment)
 		if !routeCredential.Available() {
-			return applicationDependencies{}, fmt.Errorf("model route %q credential environment %q is unset", route.ID, route.CredentialEnvironment)
+			return nil, fmt.Errorf("model route %q credential environment %q is unset", route.ID, route.CredentialEnvironment)
 		}
-		routeClient := newModelClient(cfg, routeCredential, route, modelLimiter)
-		configureModelClient(routeClient, requestRecorder)
+		routeClient := openai.NewClientWithTimeout(routeCredential.Reveal(), route.BaseURL, route.Model, time.Duration(route.RequestTimeoutSeconds)*time.Second)
+		configureModelClient(routeClient, cfg, modelLimiter, requestRecorder)
 		configured = append(configured, routing.Binding{
 			Descriptor: route.Descriptor(routeClient.RuntimeIdentity().Provider), Client: routeClient,
 		})
 	}
 	modelRoutes, err := routing.NewCatalog(configured...)
 	if err != nil {
-		return applicationDependencies{}, fmt.Errorf("create model route catalog: %w", err)
+		return nil, fmt.Errorf("create model route catalog: %w", err)
 	}
 	var tavilyClient *tool.TavilyClient
 	var toolCredentialScopes []string
 	if tavilyKey := credential.FromEnvironment("TAVILY_API_KEY"); tavilyKey.Available() {
 		tavilyClient, err = tool.NewTavilyClient(tavilyKey)
 		if err != nil {
-			return applicationDependencies{}, fmt.Errorf("create Tavily client: %w", err)
+			return nil, fmt.Errorf("create Tavily client: %w", err)
 		}
 		toolCredentialScopes = []string{tool.TavilyCredentialScope}
 	}
 	sandboxRunner, err := newSandboxRunner(cfg)
 	if err != nil {
-		return applicationDependencies{}, fmt.Errorf("initialize sandbox runner: %w", err)
+		return nil, fmt.Errorf("initialize sandbox runner: %w", err)
 	}
 	defer func() {
 		if cleanupStore && sandboxRunner != nil {
@@ -192,16 +184,16 @@ func buildDependencies(cfg config.Config, options applicationOptions) (applicati
 	}()
 	filesystemTools, err := filesystem.New(cfg.FilesystemRootsPath, workspaceStore)
 	if err != nil {
-		return applicationDependencies{}, fmt.Errorf("configure filesystem tools: %w", err)
+		return nil, fmt.Errorf("configure filesystem tools: %w", err)
 	}
 	projectGuidance, err := projectguidance.New(cfg.ProjectGuidancePath, filesystemTools)
 	if err != nil {
-		return applicationDependencies{}, fmt.Errorf("configure project instructions: %w", err)
+		return nil, fmt.Errorf("configure project instructions: %w", err)
 	}
 	bindings := append([]tool.Binding{tool.WebSearchTool(tavilyClient), tool.WebFetchTool(runWebSourceResolver(appStore)), tool.SandboxCommandTool(sandboxRunner)}, filesystemTools.Bindings()...)
 	mcpAdapter, err := tool.NewMCPAdapter(cfg.MCPConfigPath)
 	if err != nil {
-		return applicationDependencies{}, fmt.Errorf("configure MCP: %w", err)
+		return nil, fmt.Errorf("configure MCP: %w", err)
 	}
 	defer func() {
 		if cleanupStore {
@@ -209,17 +201,17 @@ func buildDependencies(cfg config.Config, options applicationOptions) (applicati
 		}
 	}()
 	if err := mcpAdapter.CheckRequired(context.Background()); err != nil {
-		return applicationDependencies{}, err
+		return nil, err
 	}
 	toolCredentialScopes = append(toolCredentialScopes, mcpAdapter.CredentialScopes()...)
 	toolManager, err := tool.NewManager(cfg.ToolConfigPath, append(slices.Clone(bindings), mcpAdapter.Bindings()...)...)
 	if err != nil {
-		return applicationDependencies{}, fmt.Errorf("create tools manager: %w", err)
+		return nil, fmt.Errorf("create tools manager: %w", err)
 	}
 	// Keep the encryption key out of serializable application configuration.
 	mcpConnections, err := mcpconnection.New(workspaceStore, mcpconnection.Config{EncryptionKey: credential.FromEnvironment("MCP_CREDENTIAL_ENCRYPTION_KEY").Reveal(), LocalOrigins: splitCSV(cfg.MCPWorkspaceLocalOrigins)})
 	if err != nil {
-		return applicationDependencies{}, fmt.Errorf("configure Workspace MCP connections: %w", err)
+		return nil, fmt.Errorf("configure Workspace MCP connections: %w", err)
 	}
 	defer func() {
 		if cleanupStore {
@@ -239,14 +231,14 @@ func buildDependencies(cfg config.Config, options applicationOptions) (applicati
 		APIKey: credential.FromEnvironment("RERANKER_API_KEY"),
 	})
 	if err != nil {
-		return applicationDependencies{}, fmt.Errorf("configure reranker: %w", err)
+		return nil, fmt.Errorf("configure reranker: %w", err)
 	}
 	knowledgeAccess := workspaceStore.CheckKnowledgeAccess
 	retrievalPipeline := rag.NewRetrievalPipelineWithReranker(appStore, reranker).WithWorkspaceAccess(knowledgeAccess)
 	knowledgeBase := knowledge.NewKnowledgeBaseWithRetriever(appStore, embeddingClient, retrievalPipeline).WithWorkspaceAccess(knowledgeAccess)
 	skills, err := skill.LoadReviewedRoots(splitCSV(cfg.TrustedSkillDirectories), cfg.SkillReviewManifestPath, filesystemTools.ValidateGuidanceConfig)
 	if err != nil {
-		return applicationDependencies{}, fmt.Errorf("load trusted Skills: %w", err)
+		return nil, fmt.Errorf("load trusted Skills: %w", err)
 	}
 	if cfg.TrustedSkillDirectories != "" {
 		log.Printf("trusted Skills loaded=%d roots=%q", len(skills.List()), cfg.TrustedSkillDirectories)
@@ -311,10 +303,10 @@ func buildDependencies(cfg config.Config, options applicationOptions) (applicati
 		LiveEvents:         eventHub,
 	})
 	if err != nil {
-		return applicationDependencies{}, fmt.Errorf("create runtime: %w", err)
+		return nil, fmt.Errorf("create runtime: %w", err)
 	}
 	if err := memoryProvider.Initialize(context.Background()); err != nil {
-		return applicationDependencies{}, fmt.Errorf("initialize memory provider: %w", err)
+		return nil, fmt.Errorf("initialize memory provider: %w", err)
 	}
 	runController := concurrency.NewRunController(concurrency.RunOptions{
 		MaxConcurrent: cfg.MaxConcurrentRuns,
@@ -333,7 +325,7 @@ func buildDependencies(cfg config.Config, options applicationOptions) (applicati
 		RunController:  runController,
 		RunEvents:      eventHub,
 		Verification:   verificationEngine,
-		AllowedOrigins: splitOrigins(cfg.AllowedOrigins),
+		AllowedOrigins: splitCSV(cfg.AllowedOrigins),
 		Identity:       identityManager,
 		Workspaces:     workspaceStore,
 		MCPConnections: mcpConnections,
@@ -344,7 +336,7 @@ func buildDependencies(cfg config.Config, options applicationOptions) (applicati
 		ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 		defer cancel()
 		_ = memoryProvider.Close(ctx)
-		return applicationDependencies{}, fmt.Errorf("create http handler: %w", err)
+		return nil, fmt.Errorf("create http handler: %w", err)
 	}
 
 	mcpAdapter.Start(func(discovered []tool.Binding) error {
@@ -352,10 +344,16 @@ func buildDependencies(cfg config.Config, options applicationOptions) (applicati
 	})
 	cleanupStore = false
 	coldStart.Start()
-	return applicationDependencies{
+	return &Application{
+		config: cfg,
+		server: &http.Server{
+			Addr:              serverAddress(cfg),
+			Handler:           handler.Routes(),
+			ReadHeaderTimeout: 5 * time.Second,
+		},
 		coldStart:  coldStart,
 		compaction: agentRuntime,
-		store:      appStore, handler: handler, memoryProvider: memoryProvider,
+		store:      appStore, memoryProvider: memoryProvider,
 		sandboxRunner:  sandboxRunner,
 		telemetry:      traceObserver,
 		mcpAdapter:     mcpAdapter,
@@ -399,29 +397,13 @@ func newMemoryProvider(cfg config.Config, recallProfiles memorypkg.RecallProfile
 	})
 }
 
-func newModelClient(cfg config.Config, providerCredential credential.Value, route routing.RouteConfig, limiter requestcontrol.Limiter) *openai.Client {
-	client := openai.NewClientWithTimeout(providerCredential.Reveal(), route.BaseURL, route.Model, time.Duration(route.RequestTimeoutSeconds)*time.Second)
+func configureModelClient(client *openai.Client, cfg config.Config, limiter requestcontrol.Limiter, recorder *capture.Recorder) {
 	client.SetRequestLimiter(limiter)
 	retryPolicy := openai.DefaultRetryPolicy()
 	retryPolicy.MaxAttempts = cfg.ModelRetryMaxAttempts
 	retryPolicy.BaseDelay = cfg.ModelRetryBaseDelay
 	retryPolicy.MaxDelay = cfg.ModelRetryMaxDelay
 	client.SetRetryPolicy(retryPolicy)
-	return client
-}
-
-func newEmbeddingClient(cfg config.Config, providerCredential credential.Value, limiter *concurrency.ModelRequestLimiter) *openai.Client {
-	client := openai.NewEmbeddingClient(providerCredential.Reveal(), cfg.EmbeddingBaseURL, cfg.EmbeddingModel, cfg.EmbeddingDimensions, cfg.EmbeddingRequestTimeout)
-	client.SetRequestLimiter(limiter)
-	retryPolicy := openai.DefaultRetryPolicy()
-	retryPolicy.MaxAttempts = cfg.ModelRetryMaxAttempts
-	retryPolicy.BaseDelay = cfg.ModelRetryBaseDelay
-	retryPolicy.MaxDelay = cfg.ModelRetryMaxDelay
-	client.SetRetryPolicy(retryPolicy)
-	return client
-}
-
-func configureModelClient(client *openai.Client, recorder *capture.Recorder) {
 	client.SetRequestRecorder(recorder)
 }
 
@@ -448,19 +430,11 @@ func contextAssemblyConfig(cfg config.Config) domain.ContextAssemblyConfig {
 	}
 }
 
-func newStore(cfg config.Config) (store.Store, error) {
-	return store.NewPostgresStore(cfg.DatabaseURL)
-}
-
 func closeStore(appStore store.Store) error {
 	if closer, ok := appStore.(interface{ Close() error }); ok {
 		return closer.Close()
 	}
 	return nil
-}
-
-func splitOrigins(value string) []string {
-	return splitCSV(value)
 }
 
 func splitCSV(value string) []string {

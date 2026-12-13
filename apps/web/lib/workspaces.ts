@@ -1,5 +1,5 @@
 import type { components } from "./api-contract.gen";
-import { apiJSON, apiObject, apiVoid, isObject } from "./api-client";
+import { apiJSON, apiObject, apiVoid, isObject, jsonRequest } from "./api-client";
 
 export type Workspace = components["schemas"]["Workspace"];
 export type WorkspaceUpdate = components["schemas"]["WorkspaceUpdateRequest"];
@@ -12,10 +12,10 @@ export async function listWorkspaces(signal?: AbortSignal): Promise<Workspace[]>
   return value as Workspace[];
 }
 export function createWorkspace(input: components["schemas"]["WorkspaceCreateRequest"]): Promise<Workspace> {
-  return apiObject<Workspace>("/api/workspaces", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(input) }, { errorMessage: "Failed to create Workspace" }, "Workspace");
+  return apiObject<Workspace>("/api/workspaces", jsonRequest("POST", input), { errorMessage: "Failed to create Workspace" }, "Workspace");
 }
 export function updateWorkspace(id: string, input: WorkspaceUpdate): Promise<Workspace> {
-  return apiObject<Workspace>(`/api/workspaces/${encodeURIComponent(id)}`, { method: "PATCH", headers: { "Content-Type": "application/json" }, body: JSON.stringify(input) }, { errorMessage: "Failed to update Workspace" }, "Workspace");
+  return apiObject<Workspace>(`/api/workspaces/${encodeURIComponent(id)}`, jsonRequest("PATCH", input), { errorMessage: "Failed to update Workspace" }, "Workspace");
 }
 export function deleteWorkspace(id: string, replacement: string): Promise<void> {
   const query = replacement ? `?replacement_workspace_id=${encodeURIComponent(replacement)}` : "";

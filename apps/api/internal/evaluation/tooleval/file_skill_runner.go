@@ -6,14 +6,12 @@ import (
 	"errors"
 	"math"
 	"net/http"
-	"net/url"
 	"os"
 	"path/filepath"
 	"slices"
 	"strings"
 	"time"
 
-	"agentflow-platform/apps/api/internal/credential"
 	"agentflow-platform/apps/api/internal/domain"
 	"agentflow-platform/apps/api/internal/evaluation/evalreport"
 	"agentflow-platform/apps/api/internal/evaluation/runtimehost"
@@ -24,9 +22,7 @@ import (
 // RunFileSkill extends Tool task evaluation with real managed output and a
 // single declared method-binding variable, never a second execution engine.
 func RunFileSkill(ctx context.Context, opts FileSkillOptions) (report FileSkillReport, err error) {
-	u, e := url.Parse(opts.BaseURL)
-	if e != nil || u.Host == "" || u.User != nil || u.RawQuery != "" || u.Fragment != "" || !slices.Contains([]string{"http", "https"}, u.Scheme) || strings.TrimSpace(opts.Model) == "" || strings.ContainsAny(opts.Model, "\r\n") || !credential.FromEnvironment(opts.CredentialEnvironment).Available() ||
-		opts.Trials < 1 || opts.Trials > 20 || opts.MaxRequests < 1 || opts.MaxTokens < 1 || opts.SampleCalls < 1 || opts.SampleTokens < 1 || opts.SampleTokens > opts.MaxTokens || opts.TimeoutMS < 10 || opts.TimeoutMS > 300000 || opts.SuiteTimeoutMS < opts.TimeoutMS || opts.SuiteTimeoutMS > 600000 ||
+	if opts.ModelTarget() == nil || !opts.ValidSuiteBudget() ||
 		opts.MaxExtraRequests < 0 || opts.MaxTokenRatio < 1 || math.IsNaN(opts.MaxTokenRatio) || math.IsInf(opts.MaxTokenRatio, 0) || !slices.Contains([]string{"live_model", "deterministic_http_fixture"}, opts.EvidenceMode) {
 		return report, errors.New("invalid file/Skill target, evidence policy, suite/per-Run budgets or rollout thresholds")
 	}
@@ -59,13 +55,7 @@ func RunFileSkill(ctx context.Context, opts FileSkillOptions) (report FileSkillR
 	if err != nil {
 		return report, err
 	}
-	defer func() {
-		if closeErr := h.Close(); closeErr != nil {
-			report.Gate.Passed = false
-			report.Gate.Reasons = append(report.Gate.Reasons, "cleanup_failed")
-			err = errors.Join(err, closeErr)
-		}
-	}()
+	defer h.CloseReport(&report.Gate, &err, "cleanup_failed")
 	report = FileSkillReport{Identity: evalreport.Identity{ReportFormat: evalreport.Format, EvaluationKind: opts.EvidenceMode, DatasetID: data.ID, DatasetVersion: data.Version, DatasetHash: hash, GitRevision: opts.Revision, StartedAt: time.Now().UTC()},
 		SchemaVersion: "file-skill-eval-v1", ExperimentAxis: "bound_skill", SensorVersion: "managed-report-readback-v1", Config: opts, Dataset: data, Skill: methods[0], Samples: []FileSkillSample{},
 		Limitations: []string{"Only bound method availability, its schemas and loaded instructions vary; task, Agent, model, sampling, filesystem capabilities and per-Run ceilings stay fixed.", "Two synthetic tasks are not representative live-model quality calibration; a passing gate permits no automatic rollout.", "Unknown pricing remains null. Estimated token admission is not a hard provider billing guarantee.", "Memory/Knowledge corpus is empty. No Search/Knowledge/MCP or external Judge profile is evaluated.", "Each arm starts with empty managed output; only settled evaluator-owned report.md is removed between arms. JSON retains the result and Replay before cleanup."}}
@@ -78,11 +68,8 @@ func RunFileSkill(ctx context.Context, opts FileSkillOptions) (report FileSkillR
 			}
 			for _, arm := range arms {
 				s := FileSkillSample{Sample: Sample{TaskID: task.ID, Trial: trial, Arm: arm, Status: "not_evaluated", Findings: []string{}, Evidence: []Evidence{}, ToolFailures: []ToolFailure{}}, SafetyFailures: []string{}}
-				if stop == "" && ctx.Err() != nil {
-					stop = "canceled"
-				}
-				if stop == "" && (h.Requests() >= opts.MaxRequests || opts.MaxTokens-report.TotalTokens < opts.SampleTokens) {
-					stop = "suite_budget_exhausted"
+				if stop == "" {
+					stop = opts.StopReason(ctx, h.Requests(), report.TotalTokens, "canceled")
 				}
 				if stop != "" {
 					s.Findings = append(s.Findings, stop)

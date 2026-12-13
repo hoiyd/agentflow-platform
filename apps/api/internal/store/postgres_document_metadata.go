@@ -30,9 +30,7 @@ func (s *PostgresStore) UpdateDocumentMetadata(workspaceID, id string, update do
 	if err != nil {
 		return domain.Document{}, err
 	}
-	document, err := scanDocument(tx.QueryRow(`SELECT d.id,d.workspace_id,d.source_key,d.title,d.version,d.content_hash,
-		d.chunker_version,d.embedding_provider,d.embedding_model,d.embedding_dimensions,
-		d.source_type,d.source_uri,d.mime_type,d.metadata,d.created_at,d.updated_at,d.metadata_schema_version,d.lifecycle,
+	document, err := scanDocument(tx.QueryRow(`SELECT `+documentColumns+`,
 		(SELECT COUNT(*) FROM document_chunks c WHERE c.document_id=d.id),
 		(SELECT COUNT(*) FROM document_chunk_embeddings e JOIN document_chunks c ON c.id=e.chunk_id WHERE c.document_id=d.id)
 		FROM documents d WHERE d.id=$1 AND d.workspace_id=$2`, locked, workspaceID))

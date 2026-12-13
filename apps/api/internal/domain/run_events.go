@@ -1,6 +1,40 @@
 package domain
 
-import "time"
+import (
+	"encoding/json"
+	"time"
+)
+
+// DecodeEventValue applies the same JSON contract to in-memory structs and
+// maps read back from storage. Decoded values never alias the event.
+func DecodeEventValue(value, target any) error {
+	data, err := json.Marshal(value)
+	if err != nil {
+		return err
+	}
+	return json.Unmarshal(data, target)
+}
+
+// Stored event readers may preserve numbers as json.Number.
+func EventInt(value any) int {
+	if n, ok := value.(json.Number); ok {
+		parsed, _ := n.Int64()
+		return int(parsed)
+	}
+	return LiveEventInt(value)
+}
+
+func LiveEventInt(value any) int {
+	switch n := value.(type) {
+	case int:
+		return n
+	case int64:
+		return int(n)
+	case float64:
+		return int(n)
+	}
+	return 0
+}
 
 type RunEventType string
 
@@ -98,6 +132,16 @@ const (
 )
 
 const CurrentRunEventSchemaVersion = 1
+
+func (step CollaborationStep) StageEvent(kind RunEventType) RunEvent {
+	return RunEvent{
+		Type: kind, RunID: step.RunID, ConversationID: step.ConversationID, StageID: step.ID,
+		Payload: map[string]any{
+			"name": step.Role, "agent_id": step.AgentID, "iteration": step.Iteration,
+			"input": step.Input, "output": step.Output, "error": step.Error,
+		},
+	}
+}
 
 // RunEvent is the typed execution-event contract. Durable sinks persist
 // lifecycle events but may omit stream-only events such as model.delta. Trace,

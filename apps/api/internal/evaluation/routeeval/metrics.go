@@ -3,6 +3,7 @@ package routeeval
 import (
 	"agentflow-platform/apps/api/internal/agent"
 	"agentflow-platform/apps/api/internal/evaluation/evalreport"
+	"slices"
 )
 
 func summarizeBySplit(samples []Sample) map[string]Summary {
@@ -119,18 +120,9 @@ func isNoRoute(outcome string) bool {
 	return outcome == agent.AgentSelectionOutcomeNoEligible || outcome == agent.AgentSelectionOutcomeNoSuitable
 }
 
-func contains(values []string, target string) bool {
-	for _, value := range values {
-		if value == target {
-			return true
-		}
-	}
-	return false
-}
-
 func intersects(left, right []string) bool {
 	for _, value := range left {
-		if contains(right, value) {
+		if slices.Contains(right, value) {
 			return true
 		}
 	}
