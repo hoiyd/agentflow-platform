@@ -1024,28 +1024,14 @@ paths:
       - $ref: '#/components/parameters/RunId'
     post:
       operationId: continueRun
+      deprecated: true
+      description: Retired plan approval. Existing Runs are not modified.
       tags: [Runs]
-      requestBody:
-        required: true
-        content:
-          application/json:
-            schema:
-              $ref: '#/components/schemas/ContinueRunRequest'
       responses:
-        '200':
-          description: Server-sent stream of ChatStreamEvent values.
-          content:
-            text/event-stream:
-              schema:
-                type: string
-        '400':
-          $ref: '#/components/responses/BadRequest'
         '404':
           $ref: '#/components/responses/NotFound'
-        '429':
-          $ref: '#/components/responses/TooManyRequests'
-        '500':
-          $ref: '#/components/responses/InternalError'
+        '409':
+          $ref: '#/components/responses/Conflict'
 
   /api/runs/{id}/resume:
     parameters:
@@ -1461,7 +1447,7 @@ paths:
       tags: [Runs]
       responses:
         '200':
-          description: Multi-Agent or Autonomous stages for the Run.
+          description: Persisted Run stages, including historical traces.
           content:
             application/json:
               schema:
@@ -2368,7 +2354,7 @@ components:
         run_id: { type: string }
         kind: { type: string, enum: [steer, follow_up] }
         content: { type: string }
-        mode: { $ref: '#/components/schemas/ChatMode' }
+        mode: { $ref: '#/components/schemas/RecordedMode' }
         agent_id: { type: string }
         status: { type: string, enum: [queued, applied, withdrawn, expired] }
         applied_run_id: { type: string }
@@ -2463,7 +2449,12 @@ components:
 
     ChatMode:
       type: string
+      enum: [single, autonomous]
+    RecordedMode:
+      type: string
+      description: Historical records may contain the retired multi_agent mode.
       enum: [single, multi_agent, autonomous]
+      x-enum-varnames: [RecordedSingle, RecordedMultiAgent, RecordedAutonomous]
     RunStatus:
       type: string
       enum: [queued, running, waiting_for_user, completed, failed, failed_recoverable, canceling, canceled]
@@ -2650,14 +2641,6 @@ components:
         root_revision: { type: string }
         config_revision: { type: string }
         entries: { type: array, items: { $ref: '#/components/schemas/ProjectGuidanceEntry' } }
-    ContinueRunRequest:
-      type: object
-      required: [plan]
-      properties:
-        plan:
-          type: string
-        routing_requirements:
-          $ref: '#/components/schemas/AgentRoutingRequirements'
     PlanOrigin:
       type: object
       required: [run_id, hash]
@@ -2684,25 +2667,6 @@ components:
         sources: { type: array, items: { $ref: '#/components/schemas/PlanSource' } }
         expires_at: { type: string, format: date-time }
         hash: { type: string }
-    AgentRoutingRequirements:
-      type: object
-      properties:
-        required_tools:
-          type: array
-          items:
-            type: string
-        prohibited_tools:
-          type: array
-          items:
-            type: string
-        require_memory:
-          type: boolean
-        require_retrieval:
-          type: boolean
-        preferred_capabilities:
-          type: array
-          items:
-            type: string
     ClarificationQuestion:
       type: object
       additionalProperties: false
@@ -2913,8 +2877,6 @@ components:
           type: string
         system_prompt:
           type: string
-        routing_hints:
-          $ref: '#/components/schemas/AgentRoutingHints'
         tools:
           type: array
           items:
@@ -3074,7 +3036,7 @@ components:
       properties:
         mode:
           allOf:
-            - $ref: '#/components/schemas/ChatMode'
+            - $ref: '#/components/schemas/RecordedMode'
           readOnly: true
           description: Frozen execution mode derived from RuntimeSnapshot, independent of Stage availability. Omitted only for records without this metadata.
         knowledge_scope: { $ref: '#/components/schemas/KnowledgeScope' }

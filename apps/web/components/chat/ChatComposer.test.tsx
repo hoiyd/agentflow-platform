@@ -41,8 +41,8 @@ it("discloses the description separately without repeating the selected Agent na
   expect(screen.queryByRole("region", {name: "Agent description"})).toBeNull();
 });
 
-it("keeps verification available without agent controls in collaborative modes", () => {
-  const { container } = renderComposer("multi_agent");
+it("keeps verification available without agent controls in Loop mode", () => {
+  const { container } = renderComposer("autonomous");
 
   expect(screen.queryByRole("button", { name: "New agent" })).toBeNull();
   expect(screen.queryByRole("button", { name: "Configure" })).toBeNull();
@@ -72,7 +72,7 @@ it("invokes only bound skills and preserves the task text", () => {
   fireEvent.click(screen.getByRole("option", {name: "Automatic"}));
   expect(onInputChange).toHaveBeenLastCalledWith("Find evidence");
   view.unmount();
-  renderComposer("multi_agent", ["knowledge-answer"]);
+  renderComposer("autonomous", ["knowledge-answer"]);
   expect(screen.queryByRole("button", {name: /^Skill:/})).toBeNull();
 });
 

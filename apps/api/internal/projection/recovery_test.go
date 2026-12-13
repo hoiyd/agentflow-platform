@@ -6,6 +6,20 @@ import (
 	"agentflow-platform/apps/api/internal/domain"
 )
 
+func TestRetiredModeDoesNotOfferExecution(t *testing.T) {
+	for _, status := range []domain.RunStatus{domain.RunWaitingForUser, domain.RunFailedRecoverable} {
+		replay := domain.RunReplay{Run: domain.Run{Mode: domain.RetiredMultiAgentMode, Status: status}}
+		if summary := BuildRecoverySummary(replay); summary != nil {
+			t.Fatalf("retired run offers recovery: %+v", summary)
+		}
+		replay.ToolEffects = []domain.ToolEffectSummary{{Status: domain.ToolEffectNeedsReconciliation}}
+		summary := BuildRecoverySummary(replay)
+		if summary == nil || len(summary.Actions) != 1 || summary.Actions[0].Kind != "reconcile_tool_effect" {
+			t.Fatalf("retired run lost reconciliation: %+v", summary)
+		}
+	}
+}
+
 func TestBuildRecoverySummaryKeepsNormalRunsQuiet(t *testing.T) {
 	for _, status := range []domain.RunStatus{domain.RunQueued, domain.RunRunning, domain.RunCompleted} {
 		replay := domain.RunReplay{Run: domain.Run{ID: "run-1", Status: status}}

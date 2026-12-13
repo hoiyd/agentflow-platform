@@ -14,7 +14,6 @@ import (
 // Defines values for ChatMode.
 const (
 	Autonomous ChatMode = "autonomous"
-	MultiAgent ChatMode = "multi_agent"
 	Single     ChatMode = "single"
 )
 
@@ -22,8 +21,6 @@ const (
 func (e ChatMode) Valid() bool {
 	switch e {
 	case Autonomous:
-		return true
-	case MultiAgent:
 		return true
 	case Single:
 		return true
@@ -695,6 +692,27 @@ const (
 func (e RAGGoldenDatasetSchemaVersion) Valid() bool {
 	switch e {
 	case RagGoldenDatasetV1:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for RecordedMode.
+const (
+	RecordedAutonomous RecordedMode = "autonomous"
+	RecordedMultiAgent RecordedMode = "multi_agent"
+	RecordedSingle     RecordedMode = "single"
+)
+
+// Valid indicates whether the value is a known member of the RecordedMode enum.
+func (e RecordedMode) Valid() bool {
+	switch e {
+	case RecordedAutonomous:
+		return true
+	case RecordedMultiAgent:
+		return true
+	case RecordedSingle:
 		return true
 	default:
 		return false
@@ -1398,12 +1416,11 @@ type Agent struct {
 
 // AgentConfigRequest defines model for AgentConfigRequest.
 type AgentConfigRequest struct {
-	Description      *string            `json:"description,omitempty"`
-	Id               *string            `json:"id,omitempty"`
-	MemoryEnabled    *bool              `json:"memory_enabled,omitempty"`
-	Name             *string            `json:"name,omitempty"`
-	RetrievalEnabled *bool              `json:"retrieval_enabled,omitempty"`
-	RoutingHints     *AgentRoutingHints `json:"routing_hints,omitempty"`
+	Description      *string `json:"description,omitempty"`
+	Id               *string `json:"id,omitempty"`
+	MemoryEnabled    *bool   `json:"memory_enabled,omitempty"`
+	Name             *string `json:"name,omitempty"`
+	RetrievalEnabled *bool   `json:"retrieval_enabled,omitempty"`
 
 	// SkillPolicies Optional per-bound-method restrictions; absence preserves automatic invocation. Package restrictions take precedence.
 	SkillPolicies *SkillPolicies `json:"skill_policies,omitempty"`
@@ -1417,15 +1434,6 @@ type AgentRoutingHints struct {
 	Capabilities []string `json:"capabilities"`
 	Exclusions   []string `json:"exclusions"`
 	TaskExamples []string `json:"task_examples"`
-}
-
-// AgentRoutingRequirements defines model for AgentRoutingRequirements.
-type AgentRoutingRequirements struct {
-	PreferredCapabilities *[]string `json:"preferred_capabilities,omitempty"`
-	ProhibitedTools       *[]string `json:"prohibited_tools,omitempty"`
-	RequireMemory         *bool     `json:"require_memory,omitempty"`
-	RequireRetrieval      *bool     `json:"require_retrieval,omitempty"`
-	RequiredTools         *[]string `json:"required_tools,omitempty"`
 }
 
 // ChatMode defines model for ChatMode.
@@ -1552,12 +1560,6 @@ type ContextSelectionInfo = domain.ContextSelectionInfo
 
 // ContextTransformationInfo defines model for ContextTransformationInfo.
 type ContextTransformationInfo = domain.ContextTransformationInfo
-
-// ContinueRunRequest defines model for ContinueRunRequest.
-type ContinueRunRequest struct {
-	Plan                string                    `json:"plan"`
-	RoutingRequirements *AgentRoutingRequirements `json:"routing_requirements,omitempty"`
-}
 
 // Conversation defines model for Conversation.
 type Conversation struct {
@@ -2349,6 +2351,9 @@ type RAGGoldenSource struct {
 	SourceUri       *string   `json:"source_uri,omitempty"`
 }
 
+// RecordedMode Historical records may contain the retired multi_agent mode.
+type RecordedMode string
+
 // RecoveryAction defines model for RecoveryAction.
 type RecoveryAction struct {
 	Enabled           bool    `json:"enabled"`
@@ -2422,7 +2427,7 @@ type Run struct {
 	KnowledgeScope *KnowledgeScope `json:"knowledge_scope,omitempty"`
 
 	// Mode Frozen execution mode derived from RuntimeSnapshot, independent of Stage availability. Omitted only for records without this metadata.
-	Mode               *ChatMode          `json:"mode,omitempty"`
+	Mode               *RecordedMode      `json:"mode,omitempty"`
 	StartedAt          *time.Time         `json:"started_at,omitempty"`
 	Status             RunStatus          `json:"status"`
 	UpdatedAt          time.Time          `json:"updated_at"`
@@ -2447,20 +2452,22 @@ type RunEvent struct {
 
 // RunInput defines model for RunInput.
 type RunInput struct {
-	AgentId        string         `json:"agent_id"`
-	AppliedAt      *time.Time     `json:"applied_at,omitempty"`
-	AppliedRunId   string         `json:"applied_run_id"`
-	Content        string         `json:"content"`
-	ConversationId string         `json:"conversation_id"`
-	CreatedAt      time.Time      `json:"created_at"`
-	ExpiresAt      time.Time      `json:"expires_at"`
-	Id             string         `json:"id"`
-	Kind           RunInputKind   `json:"kind"`
-	Mode           ChatMode       `json:"mode"`
-	RunId          string         `json:"run_id"`
-	StageId        string         `json:"stage_id"`
-	Status         RunInputStatus `json:"status"`
-	TurnId         string         `json:"turn_id"`
+	AgentId        string       `json:"agent_id"`
+	AppliedAt      *time.Time   `json:"applied_at,omitempty"`
+	AppliedRunId   string       `json:"applied_run_id"`
+	Content        string       `json:"content"`
+	ConversationId string       `json:"conversation_id"`
+	CreatedAt      time.Time    `json:"created_at"`
+	ExpiresAt      time.Time    `json:"expires_at"`
+	Id             string       `json:"id"`
+	Kind           RunInputKind `json:"kind"`
+
+	// Mode Historical records may contain the retired multi_agent mode.
+	Mode    RecordedMode   `json:"mode"`
+	RunId   string         `json:"run_id"`
+	StageId string         `json:"stage_id"`
+	Status  RunInputStatus `json:"status"`
+	TurnId  string         `json:"turn_id"`
 }
 
 // RunInputKind defines model for RunInput.Kind.
@@ -3393,9 +3400,6 @@ type WithdrawClarificationJSONRequestBody = ClarificationVersionRequest
 
 // AnswerClarificationJSONRequestBody defines body for AnswerClarification for application/json ContentType.
 type AnswerClarificationJSONRequestBody = ClarificationAnswerRequest
-
-// ContinueRunJSONRequestBody defines body for ContinueRun for application/json ContentType.
-type ContinueRunJSONRequestBody = ContinueRunRequest
 
 // ResumeRunJSONRequestBody defines body for ResumeRun for application/json ContentType.
 type ResumeRunJSONRequestBody = ResumeRunRequest
