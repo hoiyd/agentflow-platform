@@ -75,8 +75,8 @@ state/backups and `docs/private` notes; an operator grant cannot override them.
 
 `file_list {}` discovers only roots mapped to the current Run's Workspace.
 Then use `file_list {"root":"project","path":"."}`, literal `file_search`
-with `query`, and `file_read` with the returned relative `path`. All three modes
-use the same Binding; Multi-Agent Workers inherit only their effective grants.
+with `query`, and `file_read` with the returned relative `path`. Both modes
+use the same Binding.
 Existing Tool events/Replay expose results and typed failures; no new frontend
 page, endpoint or generated DTO is needed. Filesystem results mark private data,
 so existing Run-scoped external-Tool egress restrictions continue to apply.
@@ -133,7 +133,7 @@ TEST_DATABASE_URL='<disposable-test-postgres-url>' go test ./internal/tool/files
 
 The desktop functional gate runs production Next/Go composition, real local files
 and disposable Postgres with a strict deterministic provider. It exercises root
-discovery, list/search/read, escape/sensitive-path denial, all three modes and
+discovery, list/search/read, escape/sensitive-path denial, both modes and
 Replay reload. Its `filesystem-read-evidence.json` attachment retains Run IDs,
 frozen definitions and Tool evidence; it does not measure live-model quality:
 

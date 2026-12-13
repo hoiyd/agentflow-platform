@@ -39,8 +39,7 @@ This map explains control precedence. Defaults live in
 `MAX_CONCURRENT_RUNS` caps active Runs; `RUN_QUEUE_SIZE` is additional waiting
 capacity. `RUN_QUEUE_WAIT_TIMEOUT` bounds waiting for a Conversation writer or
 global slot. Full queues return 429; expired waits 503, both with `Retry-After`.
-One Conversation remains single-writer even with spare global capacity. Multi
-Workers are isolated Stages sharing their parent's slot, Budget and model limits.
+One Conversation remains single-writer even with spare global capacity.
 
 ## 2. Model Request Limiter
 

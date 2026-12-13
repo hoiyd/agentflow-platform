@@ -99,7 +99,6 @@ make test
 make contract-check
 make golden-eval
 make context-eval
-make routing-eval
 make benchmark-evidence
 ```
 

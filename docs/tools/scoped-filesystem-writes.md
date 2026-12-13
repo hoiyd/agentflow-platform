@@ -144,7 +144,7 @@ TEST_DATABASE_URL='<disposable-test-postgres-url>' AGENTFLOW_FILESYSTEM_WRITE_TE
 ```
 
 The focused browser gate uses production composition, real files, disposable
-Postgres and a strict deterministic provider in Single/Multi-Agent/Autonomous.
+Postgres and a strict deterministic provider in Single/Autonomous.
 It retains `filesystem-write-evidence.json` with tasks, Run/Workspace IDs, frozen
 configuration, Tool events/effects, checks and limitations, plus a desktop screenshot.
 A Skill-bound reader must still have no write schema. Fault integrations cover

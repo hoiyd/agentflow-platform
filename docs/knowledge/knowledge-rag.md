@@ -140,7 +140,7 @@ query source skips retrieval rather than falling back to the whole Stage prompt.
 Replay records `query`, `query_source`, `stage_id`, skips and reasons. Memory and
 Knowledge share this intent boundary. Regression fixtures compare API/Runtime
 ranked hits, selected Context, citations, no-match and embedding failures; saturated
-off-topic lexical candidates must also be rejected across Single/Multi/Loop.
+off-topic lexical candidates must also be rejected across Single/Loop.
 
 ## Workspace Boundary
 

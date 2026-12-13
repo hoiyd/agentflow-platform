@@ -137,7 +137,7 @@ go -C apps/api test ./app -run '^TestProductionTelemetryCommittedExecution$' \
 
 This gate creates disposable databases; it never clears the named test database.
 It runs real HTTP/SSE, production composition, physical attempts and Tools in
-Single/Multi/Loop; Multi includes plan approval and Resume. The provider is a
+Single and Loop. The provider is a
 deterministic fixture, **not a live-model latency measurement**. OTLP protobuf is
 decoded, compared with committed events, checked for content/credential canaries,
 then forwarded to the real Collector and queried back from Jaeger's v3 API until

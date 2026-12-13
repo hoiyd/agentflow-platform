@@ -91,7 +91,7 @@ Frozen hashes/versions, retry events and adversarial claim cases belong to [Veri
 
 ### Run Budget
 
-1. In a test environment, set `RUN_MAX_MODEL_CALLS=1` and start Multi/Loop work requiring more calls. Inspect the typed error and `budget.exceeded` event.
+1. In a test environment, set `RUN_MAX_MODEL_CALLS=1` and start Loop work requiring more calls. Inspect the typed error and `budget.exceeded` event.
 2. Inspect Usage: physical retries must not create extra logical-call reservations. Human waiting must not consume active runtime.
 
 Use [budget verification](../runtime/run-budget.md#verification) for atomic settlement and wait-time checks instead of a timed manual pause.

@@ -25,16 +25,20 @@ quota/authentication errors. Retries reacquire physical-request permits and stop
 after visible deltas. See [model routes](../runtime/model-routing.md) and
 [Tool-loop protocol](../tools/bounded-tool-loop.md).
 
-## One Execution Model for Single, Multi, and Loop
+## One Execution Model for Single and Loop
 
-Modes own topology: direct Turn, approved staged collaboration, or bounded
-iteration. Retrieval, Tools, Context, Events, Budget and Completion stay shared.
-Copying a loop per mode would let policies drift while traces still look alike.
+Use Single for a direct Turn and Loop for bounded iteration. Both use the
+same retrieval, Tool, Context, Event, Budget and Completion contracts.
 
-**Trade-off:** fixed orchestration is less flexible than arbitrary DAGs. It
-makes ownership and recovery tractable; extra stages must earn their cost through
-task evidence. Multi's Worker is an isolated Stage, not a parallel Child Run.
-See [execution modes](../runtime/execution-modes.md).
+**Decision (2026-12-13):** Retire the fixed Multi-Agent pipeline. Its five
+sequential roles required separate Agent routing, candidate snapshots, plan
+approval and recovery paths. We chose a smaller execution surface over built-in
+specialist handoffs and independent review. This is a maintenance trade-off,
+not a measured claim about answer quality.
+
+Inspiration: [@sujingshen's post](https://x.com/sujingshen/status/2043898494818410731).
+See [execution modes](../runtime/execution-modes.md) for the remaining choices
+and [API compatibility](../reference/api-reference.md#chat-runs-and-verification) for historical Runs.
 
 ## Retrieval Separates Ranking from Acceptance
 

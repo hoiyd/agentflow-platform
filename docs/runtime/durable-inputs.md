@@ -3,7 +3,6 @@
 Steer adds a user constraint to the current Run at the next complete model/Tool
 boundary. Follow-up starts a separate Run after successful completion, with a
 fresh snapshot and budget. Neither changes Stop, ordinary Send, or frozen policy.
-Multi-Agent steering belongs to the orchestration stages, never isolated Workers.
 
 Model-requested questions use [structured clarification](structured-clarification.md),
 not steer/follow-up receipts. Answering does not create a follow-up Run or approve a Tool.
@@ -66,7 +65,7 @@ also checks after a final answer: a newly accepted steer retracts the provisiona
 answer and starts another bounded request, preserving provider continuation
 fields. A steer arriving after that last check remains visibly queued; it is not
 silently converted to a follow-up. Parent orchestration text stages apply inputs
-before the next request; an isolated Multi-Agent Worker never receives them.
+before the next request.
 
 Applied steering originals are reloaded for subsequent requests and supported
 mode-specific Resume, even if history has been compacted. Their original
@@ -128,7 +127,7 @@ AGENTFLOW_SANDBOX_BROWSER_TEST=1 TEST_DATABASE_URL=postgres://.../agentflow_test
   bash scripts/test-browser.sh run-inbox.spec.ts
 ```
 
-The fixture controls a whole sandbox Tool batch in Single/Multi/Loop and retains
+The fixture controls a whole sandbox Tool batch in Single/Loop and retains
 JSON evidence with Run identities, snapshots, receipts, manifests and explicit
 limitations. It measures protocol correctness, not live-model compliance or
 real sandbox isolation. No screenshots, mobile checks or live provider calls
@@ -144,9 +143,8 @@ AGENTFLOW_INBOX_EDGE_TEST=1 TEST_DATABASE_URL=postgres://.../agentflow_test \
 ```
 
 Both gates write machine-readable evidence attachments into the Playwright JSON
-report at `apps/web/test-results/results.json`. The first gate has five cases;
-the boundary profile has two. They do not verify multi-instance dispatch or
-guarantee recovery of modes that the existing Runtime cannot Resume.
+report at `apps/web/test-results/results.json`. Neither gate verifies
+multi-instance dispatch or extends the supported Resume paths.
 
 `run-inbox-planning.spec.ts` adds two focused browser cases through production
 composition and disposable Postgres: planning Queue rejection before/after

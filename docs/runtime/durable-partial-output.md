@@ -40,7 +40,7 @@ Snapshot-and-subscribe Hub boundary closes the read/subscribe race. Reconnect
 uses its durable event cursor, ignores duplicate sequences, and replaces text
 instead of appending a checkpoint to prior deltas. The workbench loads this view
 on conversation reload and displays **Provisional** or **Incomplete** output.
-Worker/Loop drafts retain their Stage identity and do not masquerade as the
+Loop drafts retain their Stage identity and do not masquerade as the
 final assistant answer. A completed Run returns no partial display; its ordinary
 assistant Message remains the sole final answer.
 
@@ -89,7 +89,7 @@ TEST_DATABASE_URL='<dedicated-test-database-url>' \
 go test ./internal/store -run TestPostgresPartialOutputSurvivesWorkerKill -count=1 -v
 ```
 
-The browser gate exercises Single/Multi/Loop through production composition and
+The browser gate exercises Single/Loop through production composition and
 disposable Postgres: Reset, refresh, no extra provider request, cancellation,
 second reload, and canonical finalization. JSON attachments under
 `apps/web/test-results/` retain run/sequence identities, committed projection,

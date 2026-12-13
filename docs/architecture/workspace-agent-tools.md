@@ -9,8 +9,7 @@ Service Tool bindings, credentials and execution policy remain operator-owned.
 
 The runtime picker lists only created Workspace Agents; see
 [creation and selection](../runtime/agent-profiles.md#creation-and-selection).
-Templates remain available through the API and as Multi-Agent routing fallback
-when no owned profiles exist. Copying a template does not grant Tool access.
+Templates remain available through the API. Copying a template does not grant Tool access.
 
 ## Tool Authorization
 

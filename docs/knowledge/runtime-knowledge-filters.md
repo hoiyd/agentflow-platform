@@ -27,7 +27,7 @@ They are not Agent defaults and do not enable retrieval or grant Tools.
   filter, `source=run_request`, `policy_version=knowledge-filter-v1` and SHA-256
   identity. Exact decimals and UTC dates survive persistence. The hash identifies
   the representation, not logical equivalence, a signature or an access grant.
-- **Execution:** Single, Multi-Agent and Bounded Loop apply the same predicate
+- **Execution:** Single and Bounded Loop apply the same predicate
   to automatic retrieval, parent/adjacent expansion and `knowledge_search`.
   Tools expose no filter/Workspace overrides, so the model cannot widen scope.
 - **Source checks:** `knowledge_read` requires a same-Run search receipt and
@@ -35,7 +35,7 @@ They are not Agent defaults and do not enable retrieval or grant Tools.
   Citation/grounding resolution checks every contributing Chunk, including
   merged evidence. Changed or out-of-scope sources fail explicitly; recorded
   evidence is not rewritten.
-- **Recovery:** Continue, Resume and queued follow-ups inherit the originating
+- **Recovery:** Resume and queued follow-ups inherit the originating
   Run's scope, not current browser/Agent settings. Invalid saved policy/hash
   returns `409 invalid_metadata_filter` (SSE error after streaming begins),
   without a model call, unfiltered fallback or loss of recoverable state.
@@ -67,7 +67,7 @@ go test ./internal/knowledge -run '^TestKnowledgeToolsFrozenFilterAndStalePages$
 npm run test:e2e -- runtime-knowledge-filters.spec.ts --repeat-each=2
 ```
 
-Backend tests cover three modes, restart/Resume, corrupt scope, stale sources
+Backend tests cover both modes, restart/Resume, corrupt scope, stale sources
 and revoked access. Browser evidence retains `runtime-filter-evidence.json`
 (synthetic inputs, identities, results and saved scope) and desktop screenshots.
 Model/embedding transport is controlled: this proves contracts, not live quality.

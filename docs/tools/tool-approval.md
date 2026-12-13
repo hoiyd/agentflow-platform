@@ -16,8 +16,7 @@ installed MCP Binding. There is no Tool-name allowlist or second approval switch
 Tools still require explicit rules. Defaults and existing local files are unchanged.
 
 The Tool must already be installed, ready, enabled in the Workspace, and available
-to the Agent and execution mode. Approval cannot add capabilities: an isolated
-Multi-Agent Worker still cannot mutate parent Task State or request parent input.
+to the Agent and execution mode. Approval cannot add capabilities.
 Runtime-only discovery retains its own bootstrap policy, not a new operator
 configuration surface in this change. `deny` and `human_only` remain blocked.
 
@@ -83,7 +82,7 @@ prevents execution; once claimed, cancellation can leave an uncertain effect.
 | `POST .../{approval_id}/resume` | Admit the exact continuation; SSE after acceptance |
 
 Stale, expired, conflicting or unauthorized decisions cannot grant execution.
-Ordinary Continue/Resume cannot bypass an unresolved approval. Identical decision
+Ordinary Resume cannot bypass an unresolved approval. Identical decision
 retries are idempotent; approving does not itself execute the call. Rejection and
 revocation cancel the waiting Run. Expiry prevents execution but does not run a
 background cancellation job; use Stop to close the waiting Run.

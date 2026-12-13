@@ -11,7 +11,7 @@ documented separately in
 ## Product Priorities
 
 1. Keep the active task, Run status, mode controls, and primary action visible.
-2. Make Single-Agent, Multi-Agent, and Autonomous behavior distinct without
+2. Make Single-Agent and Autonomous behavior distinct without
    changing the basic interaction model.
 3. Treat Trace, Replay, Knowledge, Tools, and Verification as inspectable
    operational surfaces.
@@ -45,8 +45,7 @@ remain stable across normal laptop and wide-monitor viewports.
 - Operational pages use full-height workbench geometry with predictable
   navigation, conversation, trace, and composer regions.
 - The sidebar may collapse to release horizontal space.
-- Single-Agent content expands when no trace panel is present. Multi-Agent and
-  Autonomous content use the same width when their trace panel is hidden.
+- Single and Loop use the same content width when the trace is hidden.
 - Opening a trace creates one intentional split; hiding it restores the shared
   content width.
 - Do not place cards inside cards or style ordinary page sections as floating
@@ -80,8 +79,7 @@ remain stable across normal laptop and wide-monitor viewports.
   Runs; saved project instructions are read-only and collapsed in Replay.
 - Dialogs are horizontally centered and positioned above the visual midpoint so
   their primary fields remain easy to scan.
-- Trace show/hide controls use the same style, side, and placement in Multi-Agent
-  and Autonomous modes.
+- Keep Loop trace controls on the right, in the same position when shown or hidden.
 - Tool Catalog writes are serial: every grant toggle is disabled while one write
   is pending, and retained handlers use a synchronous admission guard. Failure
   leaves the previous catalog visible, reports the error and unlocks all toggles.
@@ -138,7 +136,7 @@ remain stable across normal laptop and wide-monitor viewports.
 
 ## Run Session Ownership
 
-`components/chat/useRunSession.ts` owns submission, Continue, Resume, Cancel,
+`components/chat/useRunSession.ts` owns submission, Resume, Cancel,
 optimistic drafts, and durable event observation. It reuses the existing event
 projection and request-lease helpers, not a second Run engine. `ChatShell` keeps
 page layout; `useConversationHistory` owns Messages/Task State/Run trace recovery
@@ -163,7 +161,7 @@ Three dimensions must remain separate:
   callbacks. Navigating away aborts browser requests, not the backend Run; only
   an explicit Cancel requests backend cancellation.
 
-Admitted Submit/Continue/Resume commands invalidate pending history and Task State
+Admitted Submit/Resume commands invalidate pending history and Task State
 reads before inserting drafts. History regains ownership through an explicit
 reload after completion or pre-acceptance rejection; a failed refresh preserves
 already accepted messages. The first SSE event is too late for this handoff.
@@ -171,8 +169,8 @@ already accepted messages. The first SSE event is too late for this handoff.
 Before the first accepted event, a failed submission removes only its optimistic
 drafts and restores input, Run/Trace state, and layout. Once events are accepted,
 partial output stays visible; a transport failure can reconnect to the durable
-Run rather than resubmit the task. Continue/Resume failures remove their own
-drafts and retain editable input; Resume restores the previous waiting status.
+Run rather than resubmit the task. Failed Resume requests remove their own
+drafts, retain editable input and restore the previous waiting status.
 
 Historical events rebuild Trace details without replacing the canonical current
 status. Observation rejects mismatched Run/conversation snapshots and reloads

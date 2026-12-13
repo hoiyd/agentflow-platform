@@ -1,7 +1,7 @@
 # Toolsets and Lazy Schema Discovery
 
-Tool discovery changes what the model sees, not what it can execute. Single,
-Multi Worker and Autonomous Act share the existing Tool loop and Executor.
+Tool discovery changes what the model sees, not what it can execute. Single
+and Autonomous Act share the existing Tool loop and Executor.
 
 ## Configuration
 
@@ -107,7 +107,7 @@ access, state corruption, bounded searches and Postgres close/reopen recovery.
 Catalog under eager/lazy, recording physical request hashes, counts, estimated
 schema costs and fixture latency. Retain its verbose/JSON test output as evidence.
 The [browser gate](../operations/functional-regression-testing.md#tool-discovery)
-covers all three modes through production Go composition and disposable Postgres.
+covers both modes through production Go composition and disposable Postgres.
 
 These are deterministic fixture results, not calibrated live-model selection
 quality, tokenization, pricing or throughput. Eager remains the default until

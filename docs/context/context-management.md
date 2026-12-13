@@ -90,9 +90,8 @@ Event types participate in search and adjacent expansion.
 | Provider overflow | One forced recovery for text-only `context_length_exceeded`, only if the persisted generation advances |
 
 Trigger defaults and configuration are in [`.env.example`](../../apps/api/.env.example).
-Compaction skips when off or fewer than two new Messages are eligible. Isolated
-Worker Turns skip conversation compaction/history retrieval. Agent streams that
-may have executed Tools are never automatically replayed after overflow.
+Compaction skips when off or fewer than two new Messages are eligible.
+Agent streams that may have executed Tools are never automatically replayed after overflow.
 
 Soft compaction is application-owned best-effort work: at most one job runs per
 Runtime, with no pending queue. Busy triggers are skipped; the answer never waits.

@@ -11,13 +11,12 @@ Snapshot and remaining budget**, not a fresh task.
 | Mode | Where clarification is allowed | After answering |
 | --- | --- | --- |
 | Single | Root Agent's Tool loop; no fabricated Stage | Continue the pending Tool protocol |
-| Multi-Agent | Parent Planner only, never an isolated Worker | Finish planning, then retain the separate plan-approval step |
 | Autonomous | Act Tool loop, or the existing Decide `ask_user` response | Continue the saved Act/iteration, or the next iteration after textual input |
 
 The root harness adds this Tool when Tool Calling is available, subject to
 Workspace availability. **Existing Workspaces may need to enable it in Tools**;
 adding a Tool never silently grants it to an existing owner. No new environment
-switch is required. Ordinary text questions in Single/Multi are not parsed into
+switch is required. Ordinary text questions in Single are not parsed into
 forms. The model must choose the structured Tool; deterministic HTTP fixtures
 prove the protocol, not real-model question selection.
 
@@ -94,8 +93,7 @@ the same ledger. Question/answer/state events publish only after their transacti
 Runtime recovery separates pre-claim validation/continuation selection from
 post-claim checkpoint restoration and mode execution. Only a successful claim
 owns failure settlement; validation rejection cannot fail another execution's
-Stage. Single replays committed output, Multi retains plan approval or delegates
-to collaboration recovery, and Autonomous restores its iteration before continuing.
+Stage. Single replays committed output; Autonomous restores its iteration before continuing.
 
 ## Trust and evidence
 
@@ -108,8 +106,8 @@ not exposed by question APIs or events. Receipt retention follows Run/Conversati
 deletion; no new general-purpose retention service is introduced.
 
 The [functional gate](../operations/functional-regression-testing.md) includes
-`clarification.spec.ts`: browser → production Go → disposable Postgres for all
-three modes, reload, free text and Replay receipts, with retained JSON evidence.
+`clarification.spec.ts`: browser → production Go → disposable Postgres for both
+modes, reload, free text and Replay receipts, with retained JSON evidence.
 Production integration additionally tests application restart, claimed-answer
 recovery, Stop/withdrawal, exhausted budgets, corrupted checkpoints and the Decide
 text-to-Clarification bridge; store tests cover owner/revocation, rollback and transaction
@@ -118,4 +116,4 @@ manifests/captures. These are protocol checks, not live-model quality measuremen
 
 Steering/follow-up remains [a separate user-initiated inbox](durable-inputs.md).
 No nonblocking questions, default answers, credential forms, generalized approval
-platform, isolated Worker waiting, or new Child Run is added.
+platform or separate Child Run is added.

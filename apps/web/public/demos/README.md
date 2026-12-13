@@ -10,14 +10,12 @@ and reading pauses added. No UI state or model output is fabricated.
 
 | Asset | What it demonstrates | Recorded Run |
 | --- | --- | --- |
-| `multi-agent.gif` | Human plan approval, Calculator rounds, all five stages completed, Replay and per-attempt usage. A Calculator error remains visible in the Run's evidence. | `run_09bc3fb7772f45ea` |
 | `knowledge.gif` | Upload [example.md](../../../../examples/example.md), index with Ollama, hybrid retrieval, source-backed answer, and Context Manifest. | `run_ff42a6e9f6c8d8f6` |
 | `verification.gif` | Required `Owner` and `Rollback` phrases reject a draft title; a separate corrected task passes the same completion contract. Both original outcomes remain persisted. | Failed: `run_835e63a071d24767`; passed: `run_1e5a4bf181002849` |
 
 The isolated recording Run IDs are provenance, not links to Runs in the user's
 database. The verification example proves deterministic text constraints, not
-factual correctness or actual release approval. The Multi-Agent example does
-not execute a deployment.
+factual correctness or actual release approval.
 
 ## Quality and Playback
 
@@ -31,8 +29,6 @@ not execute a deployment.
 - Pause switches to the static first frame; Play restarts the animation. Native
   `<picture>` selects the static image for reduced motion before hydration.
 - Image errors link to the matching GIF in this directory on GitHub.
-
-The older `docs/assets/` GIFs and root README gallery are unchanged.
 
 ## Updating a Recording
 

@@ -41,7 +41,7 @@ Tool call of a durable Run; it does not rewind a handler already executing.
 | --- | --- |
 | Workspace CRUD/default selection | Verified owner + current Membership; soft-deleted entities are inaccessible |
 | Conversation/messages, Chat, Task State/revisions | Conversation lookup in the authorized scope before reading or mutating |
-| Run, Continue/Resume/Cancel/Verify, Replay, projection, attention, usage, Capture | Scoped Run lookup; derived lists inherit its scope |
+| Run, Resume/Cancel/Verify, Replay, projection, attention, usage, Capture | Scoped Run lookup; derived lists inherit its scope |
 | Artifact list/read/search and effect reconciliation | Scoped Run, then exact Run/artifact or Run/effect association |
 | Memory create/recall/detail/mutation | Bound Workspace; optional Run derives its Conversation, source Message must belong to that Conversation |
 | Knowledge ingest/upload/detail/delete, retrieval/evaluation/chunk expansion | Bound Workspace and scoped Document/chunk queries; Knowledge tools derive scope from the persisted Run, never model arguments |
@@ -56,7 +56,7 @@ foreign sources return the same 404. Own but inconsistent Run/Conversation links
 return 400. Standalone explicit Memory remains supported.
 
 SSE uses one write per frame so revocation cannot splice an error inside an event.
-The shared delivery guard covers Chat, Continue, Resume and event observation;
+The shared delivery guard covers Chat, Resume and event observation;
 keep-alive writes also recheck access. It performs fresh database checks per write
 without an authorization cache. Idle event observers recheck on their 15-second
 keep-alive. A denied observer receives the existing structured `error` contract:

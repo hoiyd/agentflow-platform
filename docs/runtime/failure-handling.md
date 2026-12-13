@@ -31,8 +31,7 @@ canceled and timeout classifications even when no subsystem wrapper exists.
 
 Stop cancels the active execution context: `running -> canceling -> canceled`.
 The resulting wrapped `context.Canceled` (including a model-provider cancellation)
-is an expected execution signal, not a server failure. Chat, Multi-Agent Continue,
-Autonomous and Resume use the same stream termination handler: after confirming
+is an expected execution signal, not a server failure. Chat and Resume use the same stream termination handler: after confirming
 or settling the durable Run as `canceled`, send `done` with `status=canceled`,
 not an SSE `error` frame. Reload and event subscribers read that same Run state.
 

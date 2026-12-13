@@ -4,19 +4,18 @@
 [![Go Coverage](https://codecov.io/gh/hoiyd/agentflow-platform/branch/main/graph/badge.svg?flag=backend)](https://app.codecov.io/gh/hoiyd/agentflow-platform)
 
 **A Go Agent Runtime with a Next.js workbench for inspecting execution, cost,
-failures, and recovery.** Single, Multi-Agent, and bounded Loop share one Turn
+failures, and recovery.** Single and bounded Loop share one Turn
 Engine rather than separate chat implementations.
 
 [Five-minute demo](docs/guides/demo.md) | [Architecture](docs/architecture/backend-architecture.md) | [Design decisions](docs/architecture/engineering-decisions.md) | [Documentation](docs/README.md)
 
 ## Demo Gallery
 
-![An incident task: plan approval, Agent execution, and durable Replay](docs/assets/agentflow-demo.gif)
+![Hybrid retrieval and source-backed answers](docs/assets/hybrid-rag-demo.gif)
 
-Follow an incident task through plan approval, specialist routing, execution,
-review, and Replay. [RAG and Verification recordings](docs/guides/demo.md#recorded-assets)
-show the supporting evidence. Recordings demonstrate behavior, not model quality
-or performance benchmarks.
+[Watch completion verification](docs/guides/demo.md#completion-verification)
+or [run the five-minute demo](docs/guides/demo.md). Recordings demonstrate
+behavior, not model quality or performance benchmarks.
 
 ## Engineering Highlights
 
@@ -45,7 +44,7 @@ config:
 flowchart TD
     UI["Next.js workbench"] -->|HTTP + SSE| API["Go HTTP adapter"]
     API --> Scope["Identity and<br/>Workspace scope"]
-    Scope --> Runtime["Single / Multi / Loop"]
+    Scope --> Runtime["Single / Loop"]
     Runtime --> Turn["Shared Turn Engine"]
     Turn --> Context["Context / RAG<br/>Memory"]
     Turn --> Model["Model routes<br/>Provider adapter"]
@@ -107,7 +106,7 @@ regression contracts, not live-model quality. Database acceptance needs a dedica
 
 | Status | Scope |
 | --- | --- |
-| Implemented | Three execution modes; guarded Tools/Skills and opt-in read-only MCP; hybrid RAG and metadata filtering; Context/Memory/Task State; budgets; typed Replay; checkpoints; optional Verification/structured output; optional OIDC and owner-scoped Workspaces |
+| Implemented | Two execution modes; guarded Tools/Skills and opt-in read-only MCP; hybrid RAG and metadata filtering; Context/Memory/Task State; budgets; typed Replay; checkpoints; optional Verification/structured output; optional OIDC and owner-scoped Workspaces |
 | Partial / bounded | Recovery is single-instance; evaluation covers frozen tasks, not general quality; injection and grounded-answer checks do not prove semantic truth; sandbox commands are opt-in scratch execution, not arbitrary host access |
 | Planned | Durable multi-worker dispatch/lease/fencing, team/object-sharing ACLs, broader retention and release hardening, calibrated model/human graders |
 

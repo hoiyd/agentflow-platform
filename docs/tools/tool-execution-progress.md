@@ -100,7 +100,7 @@ AGENTFLOW_SANDBOX_BROWSER_TEST=1 npm --prefix apps/web run test:e2e -- \
 ```
 
 Set `TEST_DATABASE_URL` as described in the [functional regression guide](../operations/functional-regression-testing.md).
-The gate covers all three modes, live updates, refresh, completion/cancellation,
+The gate covers both modes, live updates, refresh, completion/cancellation,
 Replay reload and real identities. Retained `tool-progress-evidence.json`
 attachments contain the input, frozen configuration, Run identity, events,
 projection, receipts and limitations.

@@ -118,7 +118,7 @@ From the repository root:
 AGENTFLOW_FILESYSTEM_WRITE_TEST=1 bash scripts/test-browser.sh filesystem-write.spec.ts
 ```
 
-The focused production-composition gate checks all three modes, owner-scoped
+The focused production-composition gate checks both modes, owner-scoped
 HTTP, Undo confirmation, reload, real `file_read` after restoration and refusal
 after another Run writes. It retains synthetic desktop screenshots and JSON
 identity/configuration/effect evidence. Backend integrations cover retention,

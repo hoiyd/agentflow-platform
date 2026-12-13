@@ -115,7 +115,7 @@ These checks use real Web Search and Knowledge Bindings plus controlled model
 and network fixtures. They verify zero outbound HTTP for credential/private-data
 denials, mixed-batch ordering, restored evidence, selected versus excluded
 sources, malformed evidence, claimed-consent approval attempts and actual
-Knowledge retrieval in Single, Multi-Agent and Autonomous execution. Normal public search and local execution
+Knowledge retrieval in Single and Autonomous execution. Normal public search and local execution
 remain covered by the existing positive cases.
 
 For the narrow browser gate, set `TEST_DATABASE_URL` to a **disposable Postgres**

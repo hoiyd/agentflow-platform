@@ -85,11 +85,11 @@ limitations, plus the Git revision, dirty-tree flag and model-visible definition
 It uses actual streaming HTTP, real Bindings, the shared Tool loop
 and reopened Postgres. Remote HTTPS and model replies are controlled fixtures;
 Dial rebinding is checked separately through the actual public HTTP transport.
-This is not browser E2E, full Multi/Loop orchestration or live-model quality evidence.
+This is not browser E2E, full Loop orchestration or live-model quality evidence.
 
 The separate browser gate, `npm --prefix apps/web run test:e2e -- web-fetch.spec.ts`,
 checks default readiness, owned Agent configuration, a real missing-source
-rejection in Single/Multi/Loop and Replay reload through production composition.
-Its `web-fetch-browser-evidence.json` retains all three Runs and frozen contracts.
+rejection in Single/Loop and Replay reload through production composition.
+Its `web-fetch-browser-evidence.json` retains both Runs and frozen contracts.
 It makes no public page request; successful acquisition belongs to the backend
 gate above. Both gates use disposable Postgres, not the application database.

@@ -162,8 +162,7 @@ and an exact egress/credential policy. New defaults include the rule; existing
 custom policies and saved Agent choices are never silently widened.
 
 Enablement is not readiness: missing credentials withhold model/Snapshot
-definitions. [Tool security](../tools/tool-security-policy.md) owns authority;
-[Agent selection](../runtime/agent-selection.md) owns required-dependency eligibility.
+definitions. [Tool security](../tools/tool-security-policy.md) owns authority.
 
 `TOOL_SCHEMA_MODE` and `TOOL_SCHEMA_TOKEN_THRESHOLD` configure frozen model
 visibility, not authorization or a token budget. Eager remains the default;

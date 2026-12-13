@@ -126,7 +126,7 @@ Backend rules:
   Include omitted/default values and invalid combinations, not just valid ones.
   Follow [Tool security contracts](docs/tools/tool-security-policy.md).
 - For shared execution changes, cover Single without a Stage and affected
-  Multi-Agent/Autonomous staged paths. Never invent Stage IDs or loosen identity,
+  Autonomous staged paths. Never invent Stage IDs or loosen identity,
   policy, or frozen-definition checks to make a fix or fixture pass.
 - Test real descriptors directly; helpers that rewrite capabilities cannot
   prove registration correctness. Keep a focused backend integration through
@@ -234,7 +234,7 @@ Verify the relevant stages independently:
 - parent/adjacent expansion with scope preservation;
 - context deduplication, merging, and token limits;
 - prompt-injection decisions and untrusted-context boundaries;
-- HTTP, Single-Agent, Multi-Agent, and Autonomous path consistency.
+- HTTP, Single-Agent and Autonomous path consistency.
 
 Do not claim calibrated retrieval quality without a representative Golden
 Dataset. Do not claim full multi-tenant authorization until authenticated
