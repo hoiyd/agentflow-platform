@@ -19,9 +19,6 @@ func (r *Runtime) resumeClarification(ctx context.Context, owner, workspace, run
 	if err != nil {
 		return err
 	}
-	if plan.kind == clarificationResumeCollaboration {
-		return r.resumeRecoverableCollaboration(ctx, runID, events)
-	}
 	committed, err := r.clarifications.ClaimClarification(ctx, owner, workspace, runID, id)
 	if err != nil {
 		return err

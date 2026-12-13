@@ -73,9 +73,6 @@ func (f configuredApprovalRun) verify(t *testing.T) {
 		f.call("POST", question+"/resume", nil, 200, nil)
 		var run domain.Run
 		f.call("GET", base, nil, 200, &run)
-		if run.Mode == "multi_agent" && run.Status == domain.RunWaitingForUser {
-			f.call("POST", base+"/continue", map[string]any{"plan": "Configured action verified."}, 200, nil)
-		}
 	}
 	var after domain.RunReplay
 	f.call("GET", base+"/replay", nil, 200, &after)
@@ -146,9 +143,7 @@ func (f *browserProvider) configuredApprovalResponse(w http.ResponseWriter, inpu
 	content, finish := "Plan: perform the configured report action after approval.", "stop"
 	var calls []any
 	if input.Stream && available {
-		if name == "request_user_input" && strings.Contains(task, "Planner output:\nConfigured action verified.") {
-			content = "Configured action verified."
-		} else if !observed {
+		if !observed {
 			content, finish = "", "tool_calls"
 			calls = []any{map[string]any{"id": "configured-call", "type": "function", "function": map[string]string{"name": name, "arguments": args}}}
 		} else {
@@ -156,8 +151,6 @@ func (f *browserProvider) configuredApprovalResponse(w http.ResponseWriter, inpu
 		}
 	} else if strings.Contains(input.Messages[0].Content, "Decide stage") {
 		content = `{"decision":"stop","reason":"verified","final_answer":"Configured action verified."}`
-	} else if strings.Contains(input.Messages[0].Content, "Finalizer collaboration role") {
-		content = "Configured action verified."
 	}
 	reasoning := "CONFIGURED_APPROVAL_PROTOCOL"
 	completion := browserCompletion(content, finish, calls, &reasoning)

@@ -21,7 +21,7 @@ type disconnectRecorder struct {
 
 func (r *disconnectRecorder) Flush() { r.once.Do(func() { close(r.flushed) }) }
 
-func TestChatRoutesExecuteDirectAndCollaborationLifecycles(t *testing.T) {
+func TestChatRoutesRejectRetiredModeBeforeWriting(t *testing.T) {
 	dependencies := completeHandlerDependencies(t)
 	fullStore := fullStoreForTest(t, dependencies)
 	handler, err := NewHandler(dependencies)
@@ -40,25 +40,33 @@ func TestChatRoutesExecuteDirectAndCollaborationLifecycles(t *testing.T) {
 	}
 
 	multi := performJSONRequest(t, routes, http.MethodPost, "/api/chat", `{"message":"Create a reviewed diagnostic plan.","mode":"multi_agent"}`)
-	if multi.Code != http.StatusOK || !strings.Contains(multi.Body.String(), "event: done") || !strings.Contains(multi.Body.String(), `"status":"waiting_for_user"`) {
-		t.Fatalf("unexpected collaboration response: status=%d body=%s", multi.Code, multi.Body.String())
+	if multi.Code != http.StatusBadRequest || !strings.Contains(multi.Body.String(), "multi_agent") {
+		t.Fatalf("retired chat: %d %s", multi.Code, multi.Body.String())
 	}
-	runs, err = fullStore.ListRunsByWorkspace(domain.DefaultWorkspaceID)
+	conversations, err := fullStore.ListConversationsByWorkspace(domain.DefaultWorkspaceID)
+	if err != nil || len(conversations) != 1 {
+		t.Fatalf("retired request created a conversation: %v %v", conversations, err)
+	}
+	snapshot := testRuntimeSnapshot()
+	snapshot.Mode = "multi_agent"
+	old, err := fullStore.CreateRunWithContract(runs[0].AgentID, runs[0].ConversationID, snapshot, nil)
 	if err != nil {
-		t.Fatalf("list collaboration runs: %v", err)
+		t.Fatal(err)
 	}
-	waiting := findRunWithStatus(runs, domain.RunWaitingForUser)
-	if waiting.ID == "" {
-		t.Fatalf("expected waiting collaboration run, got %#v", runs)
-	}
-
-	continued := performJSONRequest(t, routes, http.MethodPost, "/api/runs/"+waiting.ID+"/continue", `{"plan":"1. Diagnose the issue. 2. Review the result."}`)
-	if continued.Code != http.StatusOK || !strings.Contains(continued.Body.String(), "event: done") {
-		t.Fatalf("unexpected continuation response: status=%d body=%s", continued.Code, continued.Body.String())
-	}
-	completed, found, err := fullStore.GetRun(waiting.ID)
-	if err != nil || !found || completed.Status != domain.RunCompleted {
-		t.Fatalf("continued run lifecycle: found=%v run=%#v err=%v", found, completed, err)
+	for _, status := range []domain.RunStatus{domain.RunWaitingForUser, domain.RunFailedRecoverable} {
+		if _, err := fullStore.UpdateRunStatus(old.ID, status, ""); err != nil {
+			t.Fatal(err)
+		}
+		for _, path := range []string{"/continue", "/resume"} {
+			response := performJSONRequest(t, routes, http.MethodPost, "/api/runs/"+old.ID+path, "{}")
+			if response.Code != http.StatusConflict || !strings.Contains(response.Body.String(), "retired") {
+				t.Fatalf("%s: %d %s", path, response.Code, response.Body.String())
+			}
+		}
+		current, ok, err := fullStore.GetRun(old.ID)
+		if err != nil || !ok || current.Status != status {
+			t.Fatalf("retired run changed: %s %v", current.Status, err)
+		}
 	}
 }
 

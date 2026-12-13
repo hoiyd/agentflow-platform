@@ -76,6 +76,9 @@ func TestScopedProjectGuidanceProductionLifecycle(t *testing.T) {
 		}
 		reason := "stop"
 		var calls []any
+		if fixture.clarificationResponse(w, input, input.currentTask()) {
+			return
+		}
 		if input.Stream && canFetch && observations == 0 && strings.Contains(string(data), "guidance-egress") {
 			calls = []any{map[string]any{"id": "deny-egress", "type": "function", "function": map[string]string{"name": "web_fetch", "arguments": `{"source_id":"W999"}`}}}
 			content, reason = "", "tool_calls"
@@ -104,7 +107,7 @@ func TestScopedProjectGuidanceProductionLifecycle(t *testing.T) {
 	cfg.EmbeddingBaseURL, cfg.EmbeddingModel, cfg.EmbeddingDimensions = model.URL, "fixture-embedding", 1536
 	cfg.AuthMode, cfg.MemoryAdaptiveExtractionMode, cfg.ContextCompactionMode, cfg.RerankerMode = "local", "off", "off", "heuristic"
 	cfg.MCPConfigPath, cfg.TrustedSkillDirectories, cfg.SandboxEnabled = "", "", false
-	cfg.RouterMode, cfg.AutonomousMaxIterations, cfg.ModelRetryMaxAttempts, cfg.ToolSchemaMode = "query", 1, 1, "eager"
+	cfg.AutonomousMaxIterations, cfg.ModelRetryMaxAttempts, cfg.ToolSchemaMode = 1, 1, "eager"
 	cfg.ModelRequestsPerMinute, cfg.ModelTokensPerMinute = 0, 0
 	writeHeadlessJSON(t, cfg.ModelRouteConfigPath, map[string]any{"routes": []any{map[string]any{"id": "guidance-fixture", "model": "fixture-model", "base_url": model.URL, "credential_environment": "BROWSER_FIXTURE_KEY", "request_timeout_seconds": 20, "context_window_tokens": 128000, "max_output_tokens": 8192, "priority": 100, "capabilities": map[string]bool{"tool_calling": true, "streaming": true, "structured_output": true}, "pricing": map[string]string{"source": "fixture"}}}})
 	storage, err := store.NewPostgresStore(cfg.DatabaseURL)
@@ -158,7 +161,7 @@ func TestScopedProjectGuidanceProductionLifecycle(t *testing.T) {
 		_ = application.Close(ctx)
 	})
 	checkProjectGuidanceDiscovery(t, server.URL, workspace, root)
-	owned, err := storage.ForWorkspace(domain.NewWorkspaceScope(workspace)).CreateAgent(domain.Agent{Name: "Project reporter", SystemPrompt: "Use the selected project conventions.", Tools: []string{"file_read", "web_fetch"}, RoutingHints: domain.AgentRoutingHints{Capabilities: []string{"project-guidance"}, TaskExamples: []string{"guidance-gate: summarize the supplied project report"}}, MemoryEnabled: false, RetrievalEnabled: false})
+	owned, err := storage.ForWorkspace(domain.NewWorkspaceScope(workspace)).CreateAgent(domain.Agent{Name: "Project reporter", SystemPrompt: "Use the selected project conventions.", Tools: []string{"file_read", "web_fetch"}, MemoryEnabled: false, RetrievalEnabled: false})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -184,6 +187,17 @@ func TestScopedProjectGuidanceProductionLifecycle(t *testing.T) {
 			}
 			if json.Unmarshal(line, &item) == nil && item.Kind == "result" {
 				report = item.Report
+			}
+		}
+		if code == 5 {
+			id := report.Replay.Run.Id
+			questions, err := storage.ListClarifications(t.Context(), identity.SuperUserID, workspace, id)
+			if err != nil || len(questions) != 1 {
+				t.Fatalf("expected one question: %v", err)
+			}
+			q := questions[0]
+			if _, err := storage.AnswerClarification(t.Context(), identity.SuperUserID, workspace, id, q.ID, domain.ClarificationAnswer{Version: q.Version, IdempotencyKey: "report", Answers: map[string]string{"audience": "Engineering leads"}}); err != nil {
+				t.Fatal(err)
 			}
 		}
 		if code != 0 && code != 5 {
@@ -245,9 +259,9 @@ func TestScopedProjectGuidanceProductionLifecycle(t *testing.T) {
 			t.Fatal("project instructions granted an unbound Tool")
 		}
 	}
-	waiting, code := start("multi_agent", "alpha")
+	waiting, code := start("single", "alpha", "pause-for-audience")
 	if code != 5 || waiting.Replay.Run.Status != "waiting_for_user" {
-		t.Fatal("Multi did not preserve approval boundary")
+		t.Fatal("expected a pending clarification")
 	}
 	beforeRun, _, err := storage.GetRun(waiting.Replay.Run.Id)
 	if err != nil {
@@ -303,9 +317,9 @@ func TestScopedProjectGuidanceProductionLifecycle(t *testing.T) {
 		return len(requests)
 	})
 	exerciseFrozenGuidanceFaults(t, call, cfg.DatabaseURL, func() domain.Run {
-		paused, code := start("multi_agent", "alpha")
+		paused, code := start("single", "alpha", "pause-for-audience")
 		if code != 5 {
-			t.Fatal("fault fixture did not reach approval")
+			t.Fatal("fault fixture did not reach clarification")
 		}
 		run, ok, err := storage.GetRun(paused.Replay.Run.Id)
 		if err != nil || !ok {
@@ -317,7 +331,7 @@ func TestScopedProjectGuidanceProductionLifecycle(t *testing.T) {
 		defer mu.Unlock()
 		return len(requests)
 	})
-	continued := call("/api/runs/"+waiting.Replay.Run.Id+"/continue", map[string]any{"plan": "guidance-gate: summarize the supplied report", "routing_requirements": map[string]any{"preferred_capabilities": []string{"project-guidance"}}})
+	continued := call("/api/runs/"+waiting.Replay.Run.Id+"/resume", map[string]any{})
 	if strings.Contains(continued, "event: error") || strings.Contains(continued, "ALPHA_REPORT_V2") || !strings.Contains(continued, "ALPHA_REPORT") {
 		t.Fatalf("Resume hot-loaded live guidance: %s", continued)
 	}
@@ -339,12 +353,12 @@ func TestScopedProjectGuidanceProductionLifecycle(t *testing.T) {
 	if code != 0 || loop.Replay.Run.Status != "completed" {
 		t.Fatal("Loop guidance did not complete")
 	}
-	revoked, _ := start("multi_agent", "alpha")
+	revoked, _ := start("single", "alpha", "pause-for-audience")
 	writeHeadlessJSON(t, guidancePath, map[string]any{"projects": []any{}})
 	mu.Lock()
 	before := len(requests)
 	mu.Unlock()
-	denied := call("/api/runs/"+revoked.Replay.Run.Id+"/continue", map[string]any{"plan": "guidance-gate: do not bypass revoked guidance"})
+	denied := call("/api/runs/"+revoked.Replay.Run.Id+"/resume", map[string]any{})
 	mu.Lock()
 	defer mu.Unlock()
 	if !strings.Contains(denied, "project_guidance_untrusted") || len(requests) != before {

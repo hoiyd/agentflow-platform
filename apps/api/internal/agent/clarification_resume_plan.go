@@ -14,7 +14,6 @@ type clarificationResumeKind uint8
 const (
 	clarificationResumeCheckpoint clarificationResumeKind = iota
 	clarificationResumeReplay
-	clarificationResumeCollaboration
 )
 
 // A pre-claim decision: a committed Stage and replay output are evidence,
@@ -71,17 +70,10 @@ func (r *Runtime) decideClarificationResume(plan clarificationResumePlan, previo
 	if err != nil {
 		return clarificationResumePlan{}, err
 	}
-	routerCommitted := false
 	for i := range steps {
 		if steps[i].ID == previous.StageID && steps[i].Status == domain.CollaborationStepCompleted {
 			plan.completedStage = &steps[i]
 		}
-		routerCommitted = routerCommitted || steps[i].Role == "router" && steps[i].Status == domain.CollaborationStepCompleted
-	}
-	// A completed Planner without a Router remains the plan-approval boundary.
-	if plan.restored.mode == ChatModeMultiAgent && plan.completedStage != nil && routerCommitted {
-		plan.kind = clarificationResumeCollaboration
-		return plan, nil
 	}
 	if plan.completedStage == nil {
 		for _, effect := range effects {

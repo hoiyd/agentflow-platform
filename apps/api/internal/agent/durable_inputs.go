@@ -25,8 +25,8 @@ func WithFollowupInput(ctx context.Context, id, owner string, allowStopped bool)
 	return context.WithValue(ctx, followupKey{}, followupInput{id, owner, allowStopped})
 }
 
-func (r *Runtime) prepareRun(ctx context.Context, mode string, agent domain.Agent, candidates []domain.Agent, conversationID string, contract *domain.CompletionContract) (PreparedRun, error) {
-	snapshot, err := r.captureRuntimeSnapshot(mode, agent, candidates)
+func (r *Runtime) prepareRun(ctx context.Context, mode string, agent domain.Agent, conversationID string, contract *domain.CompletionContract) (PreparedRun, error) {
+	snapshot, err := r.captureRuntimeSnapshot(mode, agent)
 	if err != nil {
 		return PreparedRun{}, err
 	}

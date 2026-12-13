@@ -39,7 +39,7 @@ func durableTestConfig(t *testing.T, root, database string, route routing.RouteC
 	cfg.AuthMode, cfg.TrustedSkillDirectories, cfg.SandboxEnabled = "local", "", false
 	cfg.EmbeddingBaseURL, cfg.EmbeddingModel, cfg.EmbeddingDimensions = route.BaseURL, "fixture-embedding", 1536
 	cfg.MemoryAdaptiveExtractionMode, cfg.ContextCompactionMode = "off", "off"
-	cfg.RouterMode, cfg.AutonomousMaxIterations, cfg.ToolSchemaMode = "query_match", 1, "eager"
+	cfg.AutonomousMaxIterations, cfg.ToolSchemaMode = 1, "eager"
 	cfg.ModelRetryMaxAttempts, cfg.ModelRequestsPerMinute, cfg.ModelTokensPerMinute = 1, 0, 0
 	return cfg
 }

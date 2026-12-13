@@ -101,7 +101,7 @@ func runInference(ctx context.Context, args []string, out, stderr io.Writer) int
 	routeID := flags.String("route-id", "llama-cpp", "AgentFlow route ID")
 	toolCalling := flags.Bool("tool-calling", false, "route explicitly supports Tool Calling")
 	structuredOutput := flags.Bool("structured-output", false, "route explicitly supports structured output")
-	agentFlowBaseURL := flags.String("agentflow-base-url", "", "optional AgentFlow API root for Single/Multi/Loop evidence")
+	agentFlowBaseURL := flags.String("agentflow-base-url", "", "optional AgentFlow API root for Single/Loop evidence")
 	workspaceID := flags.String("workspace-id", "", "required with --agentflow-base-url")
 	agentID := flags.String("agent-id", "", "required with --agentflow-base-url")
 	enforce := flags.Bool("enforce", false, "exit 1 when any compatibility check fails")

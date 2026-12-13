@@ -81,7 +81,7 @@ func (p preparationContextProbe) PrepareChatRunWithContract(ctx context.Context,
 // Headless callers must get the same pre-admission safeguards as HTTP, without
 // transport-side credential checks or an observer. Rejection must not mutate state.
 func TestHeadlessRecoveryRejectsWithoutWriting(t *testing.T) {
-	for _, name := range []string{"owner", "resume credential", "continue credential", "missing", "lookup failure", "waiting input", "queued cancellation", "changed after admission"} {
+	for _, name := range []string{"owner", "resume credential", "missing", "lookup failure", "waiting input", "queued cancellation", "changed after admission"} {
 		t.Run(name, func(t *testing.T) {
 			backend, workspace, storage := newBoundaryHTTPStore(t)
 			conversation, _ := storage.CreateConversation("headless refusal")
@@ -108,7 +108,7 @@ func TestHeadlessRecoveryRejectsWithoutWriting(t *testing.T) {
 			switch name {
 			case "owner":
 				scope.Owner = ""
-			case "resume credential", "continue credential":
+			case "resume credential":
 				input = "Bearer headless-secret"
 			case "missing":
 				id = "missing"
@@ -141,11 +141,7 @@ func TestHeadlessRecoveryRejectsWithoutWriting(t *testing.T) {
 					}
 				}
 			}
-			if name == "continue credential" {
-				err = commands.Continue(ctx, scope, id, input, domain.AgentRoutingRequirements{}, runcommands.Observer{})
-			} else {
-				err = commands.Resume(ctx, scope, id, input, observer)
-			}
+			err = commands.Resume(ctx, scope, id, input, observer)
 			if err == nil {
 				t.Fatal("invalid command accepted")
 			}

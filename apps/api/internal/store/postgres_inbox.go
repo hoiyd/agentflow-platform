@@ -85,7 +85,7 @@ func (s *PostgresStore) EnqueueRunInput(ctx context.Context, owner, workspace, c
 	if input.Mode == "" {
 		input.Mode = "single"
 	}
-	if input.Mode != "single" && input.Mode != "multi_agent" && input.Mode != "autonomous" {
+	if input.Mode != "single" && input.Mode != "autonomous" {
 		return domain.RunInput{}, ErrInputInvalid
 	}
 	if err := redaction.ValidateValue(input); err != nil {

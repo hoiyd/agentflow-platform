@@ -79,12 +79,12 @@ func TestRuntimeFixtureOptionalServiceInjection(t *testing.T) {
 				var prepared PreparedRun
 				stageID := ""
 				if mode == "staged" {
-					collaboration, err := runtime.PrepareCollaborationRunWithContract(t.Context(), "agent_planner", conversation.ID, nil)
+					staged, err := runtime.PrepareAutonomousRunWithContract(t.Context(), "agent_planner", conversation.ID, nil)
 					if err != nil {
 						t.Fatal(err)
 					}
-					prepared.Run = collaboration.Run
-					step, err := storage.CreateCollaborationStep(domain.CollaborationStep{RunID: prepared.Run.ID, ConversationID: conversation.ID, Role: "worker", Status: domain.CollaborationStepRunning})
+					prepared = staged
+					step, err := storage.CreateCollaborationStep(domain.CollaborationStep{RunID: prepared.Run.ID, ConversationID: conversation.ID, Role: "act", Status: domain.CollaborationStepRunning})
 					if err != nil {
 						t.Fatal(err)
 					}

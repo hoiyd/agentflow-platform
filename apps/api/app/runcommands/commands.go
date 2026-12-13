@@ -18,14 +18,12 @@ import (
 type Runtime interface {
 	runcompletion.Lifecycle
 	PrepareChatRunWithContract(context.Context, string, string, *domain.CompletionContract) (agent.PreparedRun, error)
-	PrepareCollaborationRunWithContract(context.Context, string, string, *domain.CompletionContract) (agent.PreparedCollaborationRun, error)
-	PrepareAutonomousRunWithContract(context.Context, string, string, *domain.CompletionContract) (agent.PreparedCollaborationRun, error)
+
+	PrepareAutonomousRunWithContract(context.Context, string, string, *domain.CompletionContract) (agent.PreparedRun, error)
 	StreamChat(context.Context, agent.PreparedRun, []domain.Message, string) (<-chan domain.RunEvent, <-chan error)
-	RunCollaboration(context.Context, agent.PreparedCollaborationRun, string) (<-chan domain.RunEvent, <-chan error)
-	ContinueCollaboration(context.Context, string, string, domain.AgentRoutingRequirements) (<-chan domain.RunEvent, <-chan error)
-	RunAutonomous(context.Context, agent.PreparedCollaborationRun, string) (<-chan domain.RunEvent, <-chan error)
+
+	RunAutonomous(context.Context, agent.PreparedRun, string) (<-chan domain.RunEvent, <-chan error)
 	ResumeRecoverableAutonomous(context.Context, string, string) (<-chan domain.RunEvent, <-chan error)
-	ResumeRecoverableCollaboration(context.Context, string) (<-chan domain.RunEvent, <-chan error)
 }
 
 type Capacity interface {
@@ -62,10 +60,10 @@ type Commands struct {
 type Reason string
 
 const (
-	Invalid          Reason = "invalid"
-	Missing          Reason = "missing"
-	Conflict         Reason = "conflict"
-	Routing          Reason = "routing"
+	Invalid  Reason = "invalid"
+	Missing  Reason = "missing"
+	Conflict Reason = "conflict"
+
 	Overload         Reason = "overload"
 	QueueUnavailable Reason = "queue_unavailable"
 )

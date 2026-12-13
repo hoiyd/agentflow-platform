@@ -61,7 +61,7 @@ func TestFilesystemFrozenRuntimePostgres(t *testing.T) {
 		t.Fatal(err)
 	}
 	runs := []domain.Run{}
-	for _, mode := range []string{ChatModeSingle, ChatModeMultiAgent, ChatModeAutonomous} {
+	for _, mode := range []string{ChatModeSingle, ChatModeAutonomous} {
 		conversation, err := storage.CreateConversationInWorkspace(workspace, "Frozen filesystem "+mode)
 		if err != nil {
 			t.Fatal(err)
@@ -70,10 +70,6 @@ func TestFilesystemFrozenRuntimePostgres(t *testing.T) {
 		switch mode {
 		case ChatModeSingle:
 			p, e := runtime.PrepareChatRunWithContract(t.Context(), owned.ID, conversation.ID, nil)
-			err = e
-			run = p.Run
-		case ChatModeMultiAgent:
-			p, e := runtime.PrepareCollaborationRunWithContract(t.Context(), owned.ID, conversation.ID, nil)
 			err = e
 			run = p.Run
 		case ChatModeAutonomous:

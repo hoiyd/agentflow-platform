@@ -68,13 +68,7 @@ func (m runtimeTurnModel) Execute(ctx context.Context, request turn.Request, emi
 	if snapshot.ExecutionConstraint == domain.ExecutionPlanOnly {
 		request.SystemPrompt += planningGuidance
 	}
-	// Planner/reviewer/finalizer prompts are synthetic internal stages, not
-	// independent persisted Agents. They inherit the Run's authorized owner.
-	authorityAgentID := request.Agent.ID
-	if authorityAgentID == "" && request.ModelMode == turn.ModelModeText {
-		authorityAgentID = snapshot.Agent.ID
-	}
-	if _, err := m.runtime.currentRunAgent(run, authorityAgentID); err != nil {
+	if _, err := m.runtime.currentRunAgent(run, request.Agent.ID); err != nil {
 		return turn.Result{}, err
 	}
 	ctx, cancel, err := m.runtime.contextWithRunBudget(ctx, request.RunID)
@@ -87,17 +81,12 @@ func (m runtimeTurnModel) Execute(ctx context.Context, request turn.Request, emi
 		return turn.Result{}, err
 	}
 	ctx = progress.WithGuard(ctx, guard)
-	if request.Role == "router" {
-		ctx = budget.WithPurpose(ctx, domain.UsagePurposeRouter)
-	} else {
-		ctx = budget.WithPurpose(ctx, domain.UsagePurposePrimary)
-	}
+	ctx = budget.WithPurpose(ctx, domain.UsagePurposePrimary)
 	defer func() {
 		if err != nil {
 			err = runBudgetCause(ctx, err)
 		}
 	}()
-	isolatedContext := request.Context.Isolated
 	route, err := m.runtime.selectModelRoute(ctx, request, snapshot, run.CompletionContract)
 	if err != nil {
 		return turn.Result{}, err
@@ -107,13 +96,11 @@ func (m runtimeTurnModel) Execute(ctx context.Context, request turn.Request, emi
 		assemblySnapshot.ContextAssembly = contextassembly.NormalizeConfig(snapshot.ContextAssembly)
 		assemblySnapshot.ContextAssembly.ContextWindowTokens = min(assemblySnapshot.ContextAssembly.ContextWindowTokens, route.Route.ContextWindowTokens)
 	}
-	if !isolatedContext {
-		m.runtime.compactContextBestEffort(ctx, request.RunID, request.ConversationID, &assemblySnapshot, contextassembly.CompactionTriggerHard, request.TurnID, route.Client)
-	}
+	m.runtime.compactContextBestEffort(ctx, request.RunID, request.ConversationID, &assemblySnapshot, contextassembly.CompactionTriggerHard, request.TurnID, route.Client)
 	modelCtx := ctx
-	// Only user-facing output is constrained; router/decide retain their own protocols.
+	// Only user-facing output is constrained; decide retains its own protocol.
 	if run.CompletionContract != nil && run.CompletionContract.Output != nil &&
-		(snapshot.Mode == ChatModeSingle || request.Role == "finalizer" || request.Role == "final") {
+		(snapshot.Mode == ChatModeSingle || request.Role == "final") {
 		schema, schemaErr := verification.OutputSchema(run.CompletionContract)
 		if schemaErr != nil {
 			return turn.Result{}, schemaErr
@@ -124,7 +111,7 @@ func (m runtimeTurnModel) Execute(ctx context.Context, request turn.Request, emi
 	ctx, compaction := m.runtime.contextSessions.withSession(ctx, request, &assemblySnapshot)
 	if request.ModelMode == turn.ModelModeText {
 		result, executeErr := m.executeText(ctx, request, route.Client)
-		if executeErr == nil || isolatedContext || failure.Describe(executeErr).Code != "context_length_exceeded" {
+		if executeErr == nil || failure.Describe(executeErr).Code != "context_length_exceeded" {
 			return result, executeErr
 		}
 		beforeGeneration := int64(0)
@@ -148,7 +135,7 @@ func (m runtimeTurnModel) Execute(ctx context.Context, request turn.Request, emi
 	// Reviewed plans contain private file-derived content even if ordinary
 	// Conversation history is trimmed from this new Run's Context.
 	options.PrivateContext = options.PrivateContext || snapshot.PlanOrigin != nil || snapshot.ProjectGuidance != nil
-	return m.executeStream(ctx, request, route.Client, effectiveToolSchema(request.Role, snapshot), options, emit)
+	return m.executeStream(ctx, request, route.Client, effectiveToolSchema(snapshot), options, emit)
 }
 
 func (m runtimeTurnModel) executeStream(ctx context.Context, request turn.Request, client provider.Client, schema domain.ToolSchemaConfig, options tool.ExecutorOptions, emit func(turn.ModelEvent)) (turn.Result, error) {
@@ -220,7 +207,7 @@ func (m runtimeTurnModel) executeStream(ctx context.Context, request turn.Reques
 }
 
 func (m runtimeTurnModel) checkSteering(ctx context.Context, request turn.Request) func() (bool, error) {
-	if request.Context.Isolated || m.runtime.inbox == nil {
+	if m.runtime.inbox == nil {
 		return nil
 	}
 	return func() (bool, error) {

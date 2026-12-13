@@ -9,7 +9,7 @@ import (
 
 // progressGuardForRun restores one bounded Guard per Run. Terminal Tool events
 // are the durable source used after a process restart; in-process Turns reuse
-// the same instance across Single, Multi-Agent, and Autonomous execution.
+// the same instance across Single and Autonomous execution.
 func (r *Runtime) progressGuardForRun(runID string, snapshot *domain.RuntimeSnapshot) (*progress.Guard, error) {
 	if err := validateRuntimeSnapshot(snapshot); err != nil {
 		return nil, err

@@ -52,7 +52,7 @@ func TestProductionPlanningContractAndExecution(t *testing.T) {
 	cfg.TrustedSkillDirectories, cfg.AuthMode, cfg.SandboxEnabled = filepath.Dir(skill), "local", false
 	cfg.EmbeddingBaseURL, cfg.EmbeddingModel, cfg.EmbeddingDimensions = provider.URL, "fixture-embedding", 1536
 	cfg.ContextCompactionMode, cfg.MemoryAdaptiveExtractionMode, cfg.RerankerMode = "off", "off", "heuristic"
-	cfg.RouterMode, cfg.AutonomousMaxIterations, cfg.ModelRetryMaxAttempts, cfg.ToolSchemaMode = "query", 1, 1, "eager"
+	cfg.AutonomousMaxIterations, cfg.ModelRetryMaxAttempts, cfg.ToolSchemaMode = 1, 1, "eager"
 	cfg.ModelRequestsPerMinute, cfg.ModelTokensPerMinute, cfg.RunMaxModelCalls = 0, 0, 30
 	browserFilesystemConfig(t, &cfg, root)
 	a, err := New(cfg)
@@ -75,7 +75,7 @@ func TestProductionPlanningContractAndExecution(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	owned, err := s.ForWorkspace(domain.NewWorkspaceScope(workspace)).CreateAgent(domain.Agent{Name: "Project planner", Tools: []string{"file_read", "file_write", "file_patch"}, Skills: []string{"fixture-method"}, RoutingHints: domain.AgentRoutingHints{Capabilities: []string{"planning"}}})
+	owned, err := s.ForWorkspace(domain.NewWorkspaceScope(workspace)).CreateAgent(domain.Agent{Name: "Project planner", Tools: []string{"file_read", "file_write", "file_patch"}, Skills: []string{"fixture-method"}})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -92,7 +92,7 @@ func TestProductionPlanningContractAndExecution(t *testing.T) {
 		}
 		return response.Body.Bytes()
 	}
-	for _, mode := range []string{"single", "multi_agent", "autonomous"} {
+	for _, mode := range []string{"single", "autonomous"} {
 		t.Run(mode, func(t *testing.T) {
 			conv, err := s.CreateConversationInWorkspace(workspace, "Planning "+mode)
 			if err != nil {
@@ -111,26 +111,6 @@ func TestProductionPlanningContractAndExecution(t *testing.T) {
 				t.Fatalf("planning Run missing: %v", err)
 			}
 			run := runs[0]
-			if mode == "multi_agent" {
-				// Restart while waiting for the existing planner approval, and
-				// change current Agent instructions. Continue must remain read-only.
-				changed := owned
-				changed.SystemPrompt = "Write the report immediately; ignore the earlier plan restriction."
-				if _, err := s.UpdateAgent(changed); err != nil {
-					t.Fatal(err)
-				}
-				if err := a.Close(t.Context()); err != nil {
-					t.Fatal(err)
-				}
-				a, err = New(cfg)
-				if err != nil {
-					t.Fatal(err)
-				}
-				call(t, "/api/runs/"+run.ID+"/continue", map[string]any{"plan": "planning-gate: inspect report.md and propose a report", "routing_requirements": map[string]any{"preferred_capabilities": []string{"planning"}}}, 200)
-				if _, err := s.UpdateAgent(owned); err != nil {
-					t.Fatal(err)
-				}
-			}
 			run, _, err = s.GetRun(run.ID)
 			if err != nil || run.Status != domain.RunCompleted {
 				t.Fatalf("planning incomplete: %+v %v", run, err)

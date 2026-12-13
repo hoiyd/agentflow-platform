@@ -27,7 +27,7 @@ import (
 )
 
 func TestScopedKnowledgeToolsSearchReadCitedAnswerAcrossModes(t *testing.T) {
-	for _, mode := range []string{"single", "multi_agent", "autonomous"} {
+	for _, mode := range []string{"single", "autonomous"} {
 		t.Run(mode, func(t *testing.T) {
 			var outbound atomic.Int32
 			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -141,7 +141,7 @@ func TestScopedKnowledgeToolsSearchReadCitedAnswerAcrossModes(t *testing.T) {
 			if _, err := storage.UpdateAgent(primary); err != nil {
 				t.Fatal(err)
 			}
-			if _, err := storage.CreateAgent(domain.Agent{WorkspaceID: pipelineRegressionWorkspace, Name: "Knowledge reader", Description: "Inspect release manuals and recovery procedures.", SystemPrompt: primary.SystemPrompt, Tools: primary.Tools, RetrievalEnabled: true, RoutingHints: domain.AgentRoutingHints{Capabilities: []string{"alpha-4242", "release", "manual", "inspect", "recovery", "procedure"}}}); err != nil {
+			if _, err := storage.CreateAgent(domain.Agent{WorkspaceID: pipelineRegressionWorkspace, Name: "Knowledge reader", Description: "Inspect release manuals and recovery procedures.", SystemPrompt: primary.SystemPrompt, Tools: primary.Tools, RetrievalEnabled: true}); err != nil {
 				t.Fatal(err)
 			}
 			client := openai.NewClientWithTimeoutAndEmbeddingModel("fixture-not-a-secret", server.URL, server.URL, "knowledge-fixture-model", "knowledge-fixture-embedding", 2, 2*time.Second)
@@ -158,7 +158,7 @@ func TestScopedKnowledgeToolsSearchReadCitedAnswerAcrossModes(t *testing.T) {
 			}
 			dependencies.Knowledge = base
 			dependencies.Tools = manager
-			dependencies.AgentRuntime = newRuntimeForTest(agentpkg.RuntimeOptions{Store: storage, Tools: manager, EmbeddingClient: client, KnowledgeTools: base.ToolBindings(storage), KnowledgeRetriever: rag.NewRetrievalPipeline(storage), RouterMode: agentpkg.RouterModeQuery, Autonomous: agentpkg.AutonomousLimits{MaxIterations: 1}, RunBudget: domain.RuntimeRunBudget{MaxModelCalls: 16, MaxToolCalls: 4, MaxRuntimeMS: 20000}}, client)
+			dependencies.AgentRuntime = newRuntimeForTest(agentpkg.RuntimeOptions{Store: storage, Tools: manager, EmbeddingClient: client, KnowledgeTools: base.ToolBindings(storage), KnowledgeRetriever: rag.NewRetrievalPipeline(storage), Autonomous: agentpkg.AutonomousLimits{MaxIterations: 1}, RunBudget: domain.RuntimeRunBudget{MaxModelCalls: 16, MaxToolCalls: 4, MaxRuntimeMS: 20000}}, client)
 			handler, err := NewHandler(dependencies)
 			if err != nil {
 				t.Fatal(err)

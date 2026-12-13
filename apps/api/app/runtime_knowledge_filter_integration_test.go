@@ -66,7 +66,7 @@ func TestProductionRuntimeKnowledgeFilter(t *testing.T) {
 	cfg.AuthMode, cfg.TrustedSkillDirectories, cfg.SandboxEnabled = "local", "", false
 	cfg.EmbeddingBaseURL, cfg.EmbeddingModel, cfg.EmbeddingDimensions = provider.URL, "fixture-embedding", 1536
 	cfg.ContextCompactionMode, cfg.MemoryAdaptiveExtractionMode, cfg.RerankerMode = "off", "off", "heuristic"
-	cfg.RouterMode, cfg.AutonomousMaxIterations, cfg.ModelRetryMaxAttempts, cfg.ToolSchemaMode = "auto", 1, 1, "eager"
+	cfg.AutonomousMaxIterations, cfg.ModelRetryMaxAttempts, cfg.ToolSchemaMode = 1, 1, "eager"
 	cfg.ModelRequestsPerMinute, cfg.ModelTokensPerMinute, cfg.RunMaxModelCalls = 0, 0, 32
 	a, err := New(cfg)
 	if err != nil {
@@ -155,7 +155,7 @@ func TestProductionRuntimeKnowledgeFilter(t *testing.T) {
 	if err := json.Unmarshal([]byte(`{"schema_version":"knowledge-metadata-v1","where":{"all":[{"any":[{"field":"document.metadata.product","op":"eq","value":"AgentFlow"},{"field":"chunk.metadata.product","op":"eq","value":"Unmatched"}]},{"field":"chunk.metadata.priority","op":"lt","value":9.00000000000000001},{"field":"document.metadata.priority","op":"in","value":[9,9.0]},{"field":"chunk.metadata.priority","op":"gte","value":-0}]}}`), &filter); err != nil {
 		t.Fatal(err)
 	}
-	for _, mode := range []string{"single", "multi_agent", "autonomous"} {
+	for _, mode := range []string{"single", "autonomous"} {
 		t.Run(mode, func(t *testing.T) {
 			conv, err := s.CreateConversationInWorkspace(workspace, "Frozen scope "+mode)
 			if err != nil {
@@ -176,24 +176,6 @@ func TestProductionRuntimeKnowledgeFilter(t *testing.T) {
 				t.Fatal("Run lost frozen Knowledge scope")
 			}
 			frozenID := run.RuntimeSnapshot.KnowledgeScope.ID
-			if mode == "multi_agent" {
-				changed := owned
-				changed.RetrievalEnabled = false
-				if _, err := s.UpdateAgent(changed); err != nil {
-					t.Fatal(err)
-				}
-				if err := a.Close(t.Context()); err != nil {
-					t.Fatal(err)
-				}
-				a, err = New(cfg)
-				if err != nil {
-					t.Fatal(err)
-				}
-				call(t, "/api/runs/"+run.ID+"/continue", map[string]any{"plan": "rag-filter-gate ROLLBACK-742"}, 200)
-				if _, err := s.UpdateAgent(owned); err != nil {
-					t.Fatal(err)
-				}
-			}
 			run, _, err = s.GetRun(run.ID)
 			if err != nil || run.Status != domain.RunCompleted {
 				t.Fatalf("Run status=%s error=%s load=%v", run.Status, run.Error, err)

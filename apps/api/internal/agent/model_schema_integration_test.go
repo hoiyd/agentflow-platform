@@ -39,8 +39,8 @@ func TestEffectiveToolSchemaRoutingMatchesWire(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, mode := range []string{ChatModeSingle, ChatModeMultiAgent, ChatModeAutonomous} {
-		for _, role := range []string{"planner", "answer", "worker", "act"} {
+	for _, mode := range []string{ChatModeSingle, ChatModeAutonomous} {
+		for _, role := range []string{"answer", "act"} {
 			for _, tc := range []struct {
 				name    string
 				config  *domain.ToolSchemaConfig
@@ -57,7 +57,7 @@ func TestEffectiveToolSchemaRoutingMatchesWire(t *testing.T) {
 				{name: "auto_at_threshold", config: &domain.ToolSchemaConfig{Mode: "auto", SchemaTokenThreshold: fullTokens}, lazy: true},
 				{name: "auto_above_threshold", config: &domain.ToolSchemaConfig{Mode: "auto", SchemaTokenThreshold: fullTokens - 1}, lazy: true},
 				{name: "auto_expensive_index", config: &domain.ToolSchemaConfig{Mode: "auto", SchemaTokenThreshold: 1}, small: true},
-				{name: "narrow_route", config: &domain.ToolSchemaConfig{Mode: "lazy"}, lazy: true, noRoute: role == "planner"},
+				{name: "narrow_route", config: &domain.ToolSchemaConfig{Mode: "eager"}, noRoute: true},
 			} {
 				t.Run(mode+"/"+role+"/"+tc.name, func(t *testing.T) {
 					tools := catalog
@@ -65,7 +65,7 @@ func TestEffectiveToolSchemaRoutingMatchesWire(t *testing.T) {
 						tools = small
 					}
 					definitions, _ := json.Marshal(tools.Definitions())
-					wantLazy := tc.lazy && role != "planner"
+					wantLazy := tc.lazy
 					var calls atomic.Int32
 					var wireSchemaTokens atomic.Int32
 					server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -142,11 +142,11 @@ func TestEffectiveToolSchemaRoutingMatchesWire(t *testing.T) {
 					}
 					manager.SetWorkspaceResolver(func(string, *tool.Catalog) (*tool.Catalog, error) { return tools, nil })
 					runtime := newRuntimeForTest(RuntimeOptions{
-						Store: storage, ModelRoutes: routes, RouterMode: RouterModeQuery, Tools: manager,
+						Store: storage, ModelRoutes: routes, Tools: manager,
 						ContextAssembly: domain.ContextAssemblyConfig{ContextWindowTokens: 128000, OutputReserveTokens: 100, SafetyMarginTokens: 50, CompactionMode: contextassembly.CompactionModeOff},
 						RunBudget:       domain.RuntimeRunBudget{MaxModelCalls: 1},
 					}, client)
-					snapshot, err := runtime.captureRuntimeSnapshot(mode, agent, []domain.Agent{agent})
+					snapshot, err := runtime.captureRuntimeSnapshot(mode, agent)
 					if err != nil {
 						t.Fatal(err)
 					}

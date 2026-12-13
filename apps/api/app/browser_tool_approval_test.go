@@ -46,7 +46,7 @@ func (f *browserProvider) toolApprovalResponse(w http.ResponseWriter, input brow
 		calls = []any{map[string]any{"id": "approval-discovery", "type": "function", "function": map[string]string{"name": "tool_search", "arguments": `{"query":"file_write file_patch"}`}}}
 	} else if available && input.Stream {
 		path := "approval-report.md"
-		for _, suffix := range []string{"single", "multi-agent", "bounded", "reject"} {
+		for _, suffix := range []string{"single", "bounded", "reject"} {
 			if strings.Contains(input.currentTask(), "tool-approval-gate-"+suffix) {
 				path = "approval-report-" + suffix + ".md"
 			}
@@ -107,12 +107,6 @@ func (f *browserProvider) toolApprovalResponse(w http.ResponseWriter, input brow
 		}
 	} else if strings.Contains(input.Messages[0].Content, "Decide stage") {
 		content = `{"decision":"stop","reason":"report verified","final_answer":"Report edit verified."}`
-	} else if strings.Contains(input.Messages[0].Content, "Finalizer collaboration role") {
-		if !strings.Contains(task, "Report edit verified.") {
-			f.reject(w, "finalizer did not receive successful worker evidence")
-			return true
-		}
-		content = "Report edit verified."
 	}
 	reasoning := "APPROVAL_PROTOCOL_CANARY"
 	completion := browserCompletion(content, finish, calls, &reasoning)

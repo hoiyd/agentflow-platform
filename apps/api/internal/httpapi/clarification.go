@@ -80,21 +80,3 @@ func (h *Handler) withdrawClarification(w http.ResponseWriter, r *http.Request) 
 	}
 	writeJSON(w, 200, item)
 }
-
-func (h *Handler) hasBlockingClarification(w http.ResponseWriter, r *http.Request, runID string) bool {
-	if h.clarifications == nil {
-		return false
-	}
-	items, err := h.clarifications.ListClarifications(r.Context(), workspaceOwner(r), workspaceIDFromRequest(r), runID)
-	if err != nil {
-		writeFailure(w, r, 500, err)
-		return true
-	}
-	for _, q := range items {
-		if q.Status == "pending" || q.Status == "answered" || q.Status == "expired" {
-			writeFailure(w, r, 409, clarification.ErrConflict)
-			return true
-		}
-	}
-	return false
-}

@@ -146,7 +146,7 @@ func TestAutonomousRunStopsAtMaxIterations(t *testing.T) {
 		t.Fatalf("create conversation: %v", err)
 	}
 	retriever := &recordingKnowledgeRetriever{}
-	runtime := newRuntimeForTest(RuntimeOptions{Store: fixtureStore, RouterMode: RouterModeQuery, KnowledgeRetriever: retriever, Autonomous: AutonomousLimits{
+	runtime := newRuntimeForTest(RuntimeOptions{Store: fixtureStore, KnowledgeRetriever: retriever, Autonomous: AutonomousLimits{
 		MaxIterations: 1, MaxRuntime: time.Minute, MaxOutputChars: 60000, MaxToolCalls: 20,
 	}}, newHTTPFixtureClientForTest())
 	prepared, err := runtime.PrepareAutonomousRunWithContract(context.Background(), "", conversation.ID, nil)

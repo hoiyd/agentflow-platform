@@ -16,8 +16,8 @@ import (
 
 // Retirement must reject before capacity, routing, model work or Run mutation.
 func TestRetiredCommandContractRejectsRecoveryAndReverify(t *testing.T) {
-	for _, mode := range []string{agent.ChatModeSingle, agent.ChatModeMultiAgent, agent.ChatModeAutonomous} {
-		for _, action := range []string{"resume", "continue", "reverify"} {
+	for _, mode := range []string{agent.ChatModeSingle, agent.ChatModeAutonomous} {
+		for _, action := range []string{"resume", "reverify"} {
 			t.Run(mode+"/"+action, func(t *testing.T) {
 				storage := fixturestore.New()
 				conversation, err := storage.CreateConversation("retired command")
@@ -40,8 +40,6 @@ func TestRetiredCommandContractRejectsRecoveryAndReverify(t *testing.T) {
 				switch action {
 				case "resume":
 					err = commands.Resume(t.Context(), scope, run.ID, "", Observer{})
-				case "continue":
-					err = commands.Continue(t.Context(), scope, run.ID, "approved plan", domain.AgentRoutingRequirements{}, Observer{})
 				case "reverify":
 					_, err = commands.Reverify(t.Context(), scope, run.ID)
 				}
@@ -67,13 +65,10 @@ func TestResumeRoutesPersistedRecoveryState(t *testing.T) {
 		question, input, route string
 	}{
 		{"single unsupported", agent.ChatModeSingle, domain.RunFailedRecoverable, "", "resume", ""},
-		{"multi recovery", agent.ChatModeMultiAgent, domain.RunFailedRecoverable, "", "", "multi"},
 		{"autonomous recovery", agent.ChatModeAutonomous, domain.RunFailedRecoverable, "", "", "autonomous"},
 		{"legacy human input", agent.ChatModeAutonomous, domain.RunWaitingForUser, "", "answer", ""},
-		{"multi approval is not resume", agent.ChatModeMultiAgent, domain.RunWaitingForUser, "", "answer", ""},
 		{"answered single", agent.ChatModeSingle, domain.RunWaitingForUser, "answered", "", "clarification"},
 		{"applied single", agent.ChatModeSingle, domain.RunFailedRecoverable, "applied", "", "clarification"},
-		{"applied multi", agent.ChatModeMultiAgent, domain.RunFailedRecoverable, "applied", "", "clarification"},
 		{"applied autonomous", agent.ChatModeAutonomous, domain.RunFailedRecoverable, "applied", "", "clarification"},
 		{"pending cannot bypass", agent.ChatModeAutonomous, domain.RunWaitingForUser, "pending", "answer", ""},
 		{"expired cannot bypass", agent.ChatModeAutonomous, domain.RunWaitingForUser, "expired", "answer", ""},
@@ -121,11 +116,9 @@ func TestResumeRoutesPersistedRecoveryState(t *testing.T) {
 }
 
 func TestFailurePoliciesPreserveTypedPreExecutionRejections(t *testing.T) {
-	for _, policy := range []func(error) (Reason, bool){ResumeFailurePolicy, ContinuationFailurePolicy} {
-		for _, err := range []error{&agent.PreExecutionRejection{Err: errors.New("missing checkpoint")}, agent.ErrRunStateChanged} {
-			if reason, fail := policy(err); reason != Conflict || fail {
-				t.Fatalf("typed rejection: reason=%s fail=%v error=%v", reason, fail, err)
-			}
+	for _, err := range []error{&agent.PreExecutionRejection{Err: errors.New("missing checkpoint")}, agent.ErrRunStateChanged} {
+		if reason, fail := ResumeFailurePolicy(err); reason != Conflict || fail {
+			t.Fatalf("typed rejection: reason=%s fail=%v error=%v", reason, fail, err)
 		}
 	}
 }
@@ -139,11 +132,9 @@ func TestResumeExecutionFailureKeepsConflictClassificationButSettlesRun(t *testi
 }
 
 func TestFailurePoliciesDoNotMatchExecutionErrorText(t *testing.T) {
-	for _, policy := range []func(error) (Reason, bool){ResumeFailurePolicy, ContinuationFailurePolicy} {
-		for _, text := range []string{"run is not waiting for user input", "provider: not recoverable", "worker failed"} {
-			if _, fail := policy(errors.New(text)); !fail {
-				t.Fatalf("execution error suppressed by text: %s", text)
-			}
+	for _, text := range []string{"run is not waiting for user input", "provider: not recoverable", "worker failed"} {
+		if _, fail := ResumeFailurePolicy(errors.New(text)); !fail {
+			t.Fatalf("execution error suppressed by text: %s", text)
 		}
 	}
 }
@@ -185,9 +176,6 @@ func (r *recoveryRuntime) probe(route string) (<-chan domain.RunEvent, <-chan er
 }
 func (r *recoveryRuntime) ResumeRecoverableAutonomous(context.Context, string, string) (<-chan domain.RunEvent, <-chan error) {
 	return r.probe("autonomous")
-}
-func (r *recoveryRuntime) ResumeRecoverableCollaboration(context.Context, string) (<-chan domain.RunEvent, <-chan error) {
-	return r.probe("multi")
 }
 func (r *recoveryRuntime) ResumeClarification(context.Context, string, string, string, string) (<-chan domain.RunEvent, <-chan error) {
 	return r.probe("clarification")

@@ -57,7 +57,7 @@ func testObserver(exporter *recordingExporter, bounds limits) *Observer {
 }
 
 func TestExecutionHierarchyAndContentBoundary(t *testing.T) {
-	for _, mode := range []string{"single", "multi", "autonomous"} {
+	for _, mode := range []string{"single", "autonomous"} {
 		t.Run(mode, func(t *testing.T) {
 			exporter := &recordingExporter{}
 			o := testObserver(exporter, defaultLimits())

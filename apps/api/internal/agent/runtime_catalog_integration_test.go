@@ -57,15 +57,6 @@ func TestHarnessRegistrationPreservesAutomaticToolsAndRevocation(t *testing.T) {
 			t.Fatalf("registration and Skill activation authority conflated for %s", name)
 		}
 	}
-	workerCatalog, err := catalogForAgent(prepared.Catalog, prepared.Agent)
-	if err != nil {
-		t.Fatal(err)
-	}
-	for _, name := range []string{clarification.ToolName, taskstate.UpdateToolName} {
-		if _, ok := workerCatalog.ResolveReady(name); ok {
-			t.Fatalf("Worker gained parent-owned tool %s", name)
-		}
-	}
 	binding, ok := prepared.Catalog.ResolveReady(artifact.ReadToolName)
 	if !ok {
 		t.Fatal("expected artifact Binding")

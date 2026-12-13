@@ -26,7 +26,7 @@ func TestPostgresInboxPlanningIntentBoundary(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, mode := range []string{"single", "multi_agent", "autonomous"} {
+	for _, mode := range []string{"single", "autonomous"} {
 		t.Run(mode, func(t *testing.T) {
 			conv, err := s.CreateConversation("Planning inbox " + mode)
 			if err != nil {

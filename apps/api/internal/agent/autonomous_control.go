@@ -65,11 +65,11 @@ func limitStopReason(limits AutonomousLimits, outputChars int) string {
 	return ""
 }
 
-func (r *Runtime) finishAutonomous(ctx context.Context, events chan<- domain.RunEvent, prepared PreparedCollaborationRun, iteration int, task string, lastAct string, lastReview string, reason string) error {
+func (r *Runtime) finishAutonomous(ctx context.Context, events chan<- domain.RunEvent, prepared PreparedRun, iteration int, task string, lastAct string, lastReview string, reason string) error {
 	return r.emitAutonomousFinal(ctx, events, prepared, iteration, reason, formatAutonomousFallbackFinal(task, lastAct, lastReview, reason))
 }
 
-func (r *Runtime) emitAutonomousFinal(ctx context.Context, events chan<- domain.RunEvent, prepared PreparedCollaborationRun, iteration int, reason string, finalAnswer string) error {
+func (r *Runtime) emitAutonomousFinal(ctx context.Context, events chan<- domain.RunEvent, prepared PreparedRun, iteration int, reason string, finalAnswer string) error {
 	if contract := prepared.Run.CompletionContract; contract != nil && contract.Output != nil {
 		// A decision's final_answer is an internal string, not the contracted object.
 		// Finalization is a normal checkpointed, budgeted, tool-free Stage, not repair.
@@ -89,7 +89,7 @@ func (r *Runtime) emitAutonomousFinal(ctx context.Context, events chan<- domain.
 		RunID:          prepared.Run.ID,
 		ConversationID: prepared.Run.ConversationID,
 		Role:           "final",
-		AgentID:        prepared.WorkerAgent.ID,
+		AgentID:        prepared.Agent.ID,
 		Status:         domain.CollaborationStepCompleted,
 		Iteration:      iteration,
 		Input:          "Stop reason: " + strings.TrimSpace(reason),

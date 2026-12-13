@@ -39,21 +39,21 @@ type humanInputNeed struct {
 	Question string
 }
 
-func (r *Runtime) PrepareAutonomousRunWithContract(ctx context.Context, agentID string, conversationID string, contract *domain.CompletionContract) (PreparedCollaborationRun, error) {
+func (r *Runtime) PrepareAutonomousRunWithContract(ctx context.Context, agentID string, conversationID string, contract *domain.CompletionContract) (PreparedRun, error) {
 	agent, err := r.resolveAgent(agentID, conversationID)
 	if err != nil {
-		return PreparedCollaborationRun{}, err
+		return PreparedRun{}, err
 	}
 
-	prepared, err := r.prepareRun(ctx, ChatModeAutonomous, agent, nil, conversationID, contract)
+	prepared, err := r.prepareRun(ctx, ChatModeAutonomous, agent, conversationID, contract)
 	if err != nil {
-		return PreparedCollaborationRun{}, err
+		return PreparedRun{}, err
 	}
 	log.Printf("autonomous_prepare run_id=%s agent_id=%s max_iterations=%d max_runtime=%s max_output_chars=%d max_tool_calls=%d", prepared.Run.ID, prepared.Agent.ID, r.autonomousLimits.MaxIterations, r.autonomousLimits.MaxRuntime, r.autonomousLimits.MaxOutputChars, r.autonomousLimits.MaxToolCalls)
-	return PreparedCollaborationRun{WorkerAgent: prepared.Agent, Run: prepared.Run}, nil
+	return prepared, nil
 }
 
-func (r *Runtime) RunAutonomous(ctx context.Context, prepared PreparedCollaborationRun, task string) (<-chan domain.RunEvent, <-chan error) {
+func (r *Runtime) RunAutonomous(ctx context.Context, prepared PreparedRun, task string) (<-chan domain.RunEvent, <-chan error) {
 	initial := autonomousState{StartedAt: time.Now().UTC()}
 	return streamRunEvents(func(events chan<- domain.RunEvent) error {
 		return r.runAutonomousFromState(ctx, prepared, task, initial, events)
@@ -118,12 +118,12 @@ func (r *Runtime) ResumeRecoverableAutonomous(ctx context.Context, runID string,
 		events <- liveStageEvent(recoveryStep)
 
 		state := rebuildRecoverableAutonomousState(steps, recoveryStep)
-		prepared := PreparedCollaborationRun{WorkerAgent: restored.agent, Run: run}
+		prepared := PreparedRun{Agent: restored.agent, Run: run}
 		return r.runAutonomousFromState(ctx, prepared, firstAutonomousTask(steps), state, events)
 	})
 }
 
-func (r *Runtime) runAutonomousFromState(ctx context.Context, prepared PreparedCollaborationRun, task string, initial autonomousState, events chan<- domain.RunEvent) error {
+func (r *Runtime) runAutonomousFromState(ctx context.Context, prepared PreparedRun, task string, initial autonomousState, events chan<- domain.RunEvent) error {
 	executionCtx, releaseCancellation := r.bindRunCancellation(ctx, prepared.Run.ID)
 	defer releaseCancellation()
 
@@ -185,7 +185,7 @@ func (r *Runtime) runAutonomousFromState(ctx context.Context, prepared PreparedC
 		if err != nil {
 			return iterationError(err)
 		}
-		act, err := runStage("act", autonomousActPrompt(prepared.WorkerAgent), autonomousActInput(task, plan, state))
+		act, err := runStage("act", autonomousActPrompt(prepared.Agent), autonomousActInput(task, plan, state))
 		if err != nil {
 			return iterationError(err)
 		}
@@ -240,7 +240,7 @@ func (r *Runtime) runAutonomousFromState(ctx context.Context, prepared PreparedC
 				RunID:          prepared.Run.ID,
 				ConversationID: prepared.Run.ConversationID,
 				Role:           "human_input",
-				AgentID:        prepared.WorkerAgent.ID,
+				AgentID:        prepared.Agent.ID,
 				Status:         domain.CollaborationStepRunning,
 				Iteration:      iteration,
 				Input:          strings.TrimSpace(decision.Reason),
@@ -287,7 +287,7 @@ func iterationError(err error) error {
 	return err
 }
 
-func (r *Runtime) runAutonomousStep(ctx context.Context, events chan<- domain.RunEvent, prepared PreparedCollaborationRun, iteration int, role string, systemPrompt string, input string, query retrievalQuery) (string, error) {
+func (r *Runtime) runAutonomousStep(ctx context.Context, events chan<- domain.RunEvent, prepared PreparedRun, iteration int, role string, systemPrompt string, input string, query retrievalQuery) (string, error) {
 	if resumed, ok := ctx.Value(resumedIterationKey{}).(int); ok && resumed == iteration {
 		steps, err := r.store.ListCollaborationSteps(prepared.Run.ID)
 		if err != nil {
@@ -307,7 +307,7 @@ func (r *Runtime) runAutonomousStep(ctx context.Context, events chan<- domain.Ru
 		return "", err
 	}
 	step, err := r.startStage(ctx, events, prepared.Run, domain.CollaborationStep{
-		Role: role, AgentID: prepared.WorkerAgent.ID, Iteration: iteration, Input: input,
+		Role: role, AgentID: prepared.Agent.ID, Iteration: iteration, Input: input,
 	})
 	if err != nil {
 		return "", err
@@ -317,14 +317,14 @@ func (r *Runtime) runAutonomousStep(ctx context.Context, events chan<- domain.Ru
 		return "", err
 	}
 	query.StageID = step.ID
-	retrievedMemories, retrievedChunks := r.retrieveContext(ctx, prepared.Run.ID, query, prepared.WorkerAgent.MemoryEnabled, prepared.WorkerAgent.RetrievalEnabled, map[string]any{
+	retrievedMemories, retrievedChunks := r.retrieveContext(ctx, prepared.Run.ID, query, prepared.Agent.MemoryEnabled, prepared.Agent.RetrievalEnabled, map[string]any{
 		"executor":   domain.DefaultAgentExecutor,
 		"framework":  "agentflow-native",
 		"stage_role": role,
 	})
 	request := turnpkg.Request{
 		RunID: prepared.Run.ID, StepID: step.ID, ConversationID: prepared.Run.ConversationID,
-		Agent: prepared.WorkerAgent, Role: role, SystemPrompt: systemPrompt, Input: input,
+		Agent: prepared.Agent, Role: role, SystemPrompt: systemPrompt, Input: input,
 		SkillInput: query.Text,
 		ModelMode:  turnpkg.ModelModeText,
 		Context:    turnpkg.Context{Memories: retrievedMemories, Chunks: retrievedChunks},

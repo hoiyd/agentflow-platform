@@ -33,7 +33,7 @@ import (
 // rejection/expiry/cancel/revocation/drift/mixed batches cannot execute. Restart must retain
 // original Tool-call and reasoning protocol, budget, scope and file receipts.
 func TestProductionDurableToolApproval(t *testing.T) {
-	for _, mode := range []string{"single", "multi_agent", "autonomous"} {
+	for _, mode := range []string{"single", "autonomous"} {
 		scenarios := []string{"happy", "restart", "claim_restart", "write_restart", "completed_restart", "reject", "budget",
 			"generic_calculator", "generic_file_write", "generic_file_read", "generic_update_task_state", "generic_request_user_input", "generic_mcp_docs__read"}
 		if mode == "single" {
@@ -182,7 +182,7 @@ func testProductionToolApproval(t *testing.T, mode, scenario string) {
 	if strings.HasSuffix(scenario, "mixed_batch") {
 		task += " mixed-approval-batch"
 	}
-	call("POST", "/api/agents", map[string]any{"name": "Approval report editor", "system_prompt": "Edit the report using authorized tools.", "tools": boundTools, "routing_hints": map[string]any{"capabilities": []string{"report"}, "task_examples": []string{"tool-approval-gate: revise the managed report"}}}, 201, &agent)
+	call("POST", "/api/agents", map[string]any{"name": "Approval report editor", "system_prompt": "Edit the report using authorized tools.", "tools": boundTools}, 201, &agent)
 	body := call("POST", "/api/chat", map[string]any{"agent_id": agent.ID, "mode": mode, "message": task}, 200, nil)
 	var runID string
 	for _, line := range strings.Split(body, "\n") {
@@ -196,26 +196,9 @@ func testProductionToolApproval(t *testing.T, mode, scenario string) {
 	if runID == "" {
 		t.Fatalf("missing Run identity: %s", body)
 	}
-	if mode == "multi_agent" {
-		var pending []domain.ToolApproval
-		call("GET", "/api/runs/"+runID+"/tool-approvals", nil, 200, &pending)
-		if len(pending) == 0 {
-			body = call("POST", "/api/runs/"+runID+"/continue", map[string]any{"plan": "Edit the report after explicit approval."}, 200, nil)
-		}
-	}
 	var approvals []map[string]any
 	call("GET", "/api/runs/"+runID+"/tool-approvals", nil, 200, &approvals)
 	if strings.HasPrefix(scenario, "generic_") {
-		if mode == "multi_agent" && configuredApprovalTool(scenario) == "update_task_state" {
-			// Approval never overrides the isolated Worker's existing prohibition
-			// on writing parent Task State.
-			var replay domain.RunReplay
-			call("GET", "/api/runs/"+runID+"/replay", nil, 200, &replay)
-			if len(approvals) != 0 || len(replay.TaskStateRevisions) != 0 {
-				t.Fatal("approval expanded isolated Worker authority")
-			}
-			return
-		}
 		if mcpControls != nil {
 			assertApprovalMCPCalls(t, mcpControls, 0)
 		}

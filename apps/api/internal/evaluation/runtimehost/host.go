@@ -19,7 +19,6 @@ import (
 	"time"
 
 	"agentflow-platform/apps/api/app"
-	"agentflow-platform/apps/api/internal/agent"
 	"agentflow-platform/apps/api/internal/config"
 	"agentflow-platform/apps/api/internal/credential"
 	"agentflow-platform/apps/api/internal/domain"
@@ -230,8 +229,8 @@ func New(ctx context.Context, spec Spec, opts Options) (_ *Host, err error) {
 		TrustedSkillDirectories: spec.SkillDirectory,
 		EmbeddingBaseURL:        h.embedding.URL + "/v1", EmbeddingModel: "empty-corpus-fixture",
 		EmbeddingDimensions: 2, EmbeddingRequestTimeout: time.Second,
-		RouterMode: agent.RouterModeQuery, ModelRetryMaxAttempts: 1,
-		MaxConcurrentRuns: 1, MaxConcurrentModelRequests: 4, MaxConcurrentOwnerModelRequests: 2,
+		ModelRetryMaxAttempts: 1,
+		MaxConcurrentRuns:     1, MaxConcurrentModelRequests: 4, MaxConcurrentOwnerModelRequests: 2,
 		RunMaxModelCalls: opts.SampleCalls, RunMaxTotalTokens: opts.SampleTokens,
 		RunMaxToolCalls: 8, RunMaxRuntime: time.Duration(opts.TimeoutMS) * time.Millisecond,
 		AutonomousMaxIterations: 2, AutonomousMaxToolCalls: 8,

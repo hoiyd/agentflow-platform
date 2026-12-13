@@ -44,10 +44,6 @@ func validateRuntimeSnapshot(snapshot *domain.RuntimeSnapshot) error {
 	}
 	switch snapshot.Mode {
 	case ChatModeSingle:
-	case ChatModeMultiAgent:
-		if len(snapshot.CandidateAgents) == 0 {
-			return errors.New("multi-agent runtime snapshot has no candidate agents")
-		}
 	case ChatModeAutonomous:
 		if snapshot.AutonomousLimits == nil {
 			return errors.New("autonomous runtime snapshot has no limits")
@@ -63,14 +59,6 @@ func validateRuntimeSnapshot(snapshot *domain.RuntimeSnapshot) error {
 	}
 	if err := validateRuntimeExecutor(snapshot.Agent); err != nil {
 		return err
-	}
-	for _, candidate := range snapshot.CandidateAgents {
-		if _, err := skill.Bound(snapshot, candidate.ID); err != nil {
-			return err
-		}
-		if err := validateRuntimeExecutor(candidate); err != nil {
-			return err
-		}
 	}
 	if strings.TrimSpace(snapshot.Embedding.Provider) == "" || strings.TrimSpace(snapshot.Embedding.Model) == "" || strings.TrimSpace(snapshot.Embedding.BaseURL) == "" || snapshot.Embedding.Dimensions <= 0 {
 		return errors.New("runtime snapshot has no valid embedding service")
