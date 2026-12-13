@@ -15,15 +15,13 @@ import (
 	"strings"
 	"time"
 
-	"agentflow-platform/apps/api/internal/agent"
 	"agentflow-platform/apps/api/internal/credential"
 	"agentflow-platform/apps/api/internal/evaluation/evalreport"
 	"agentflow-platform/apps/api/internal/evaluation/rageval"
-	"agentflow-platform/apps/api/internal/evaluation/routeeval"
 	"agentflow-platform/apps/api/internal/evaluation/tooleval"
 )
 
-const liveBenchmarkSchemaVersion = "case-001a-live-benchmark-v1"
+const liveBenchmarkSchemaVersion = "case-001a-live-benchmark-v2"
 
 type liveBenchmarkConfig struct {
 	ChatModel               string        `json:"chat_model"`
@@ -33,8 +31,6 @@ type liveBenchmarkConfig struct {
 	Trials                  int           `json:"trials"`
 	ToolMaxModelCalls       int           `json:"tool_max_model_calls"`
 	ToolMaxTotalTokens      int           `json:"tool_max_total_tokens"`
-	RouteMaxModelCalls      int           `json:"route_max_model_calls"`
-	RouteMaxTotalTokens     int           `json:"route_max_total_tokens"`
 	MaxEmbeddingCalls       int           `json:"max_embedding_calls"`
 	MaxEmbeddingInputTokens int           `json:"max_embedding_input_tokens"`
 	SampleTimeout           time.Duration `json:"sample_timeout_ns"`
@@ -62,7 +58,6 @@ type liveBenchmarkEvidence struct {
 	DeclaredFailureScenarios   int              `json:"declared_failure_scenarios"`
 	ObservedFailedOrSkipped    int              `json:"observed_failed_or_skipped"`
 	ToolContextComparison      binaryComparison `json:"tool_context_comparison"`
-	RouterModeComparison       binaryComparison `json:"router_mode_comparison"`
 	NoGainOrRegressionObserved bool             `json:"no_gain_or_regression_observed"`
 }
 
@@ -104,8 +99,6 @@ func runBenchmark(ctx context.Context, args []string, out, stderr io.Writer) int
 	trials := flags.Int("trials", 3, "chat repetitions per task (3-20)")
 	toolCalls := flags.Int("tool-max-model-calls", 0, "required Tool experiment model-call budget")
 	toolTokens := flags.Int("tool-max-total-tokens", 0, "required Tool experiment token budget")
-	routeCalls := flags.Int("route-max-model-calls", 0, "required Router experiment model-call budget")
-	routeTokens := flags.Int("route-max-total-tokens", 0, "required Router experiment token budget")
 	embeddingCalls := flags.Int("max-embedding-calls", 0, "required RAG physical embedding request budget")
 	embeddingTokens := flags.Int("max-embedding-input-tokens", 0, "required RAG estimated input-token budget")
 	timeout := flags.Duration("timeout", 60*time.Second, "deadline per chat sample, at most 5m")
@@ -118,9 +111,9 @@ func runBenchmark(ctx context.Context, args []string, out, stderr io.Writer) int
 		return 2
 	}
 	if !*live || !credential.FromEnvironment("OPENAI_API_KEY").Available() || strings.TrimSpace(*model) == "" || strings.TrimSpace(*embeddingModel) == "" ||
-		*embeddingDimensions < 1 || *trials < 3 || *trials > 20 || *toolCalls < 1 || *toolTokens < 1 || *routeCalls < 1 || *routeTokens < 1 ||
+		*embeddingDimensions < 1 || *trials < 3 || *trials > 20 || *toolCalls < 1 || *toolTokens < 1 ||
 		*embeddingCalls < 1 || *embeddingTokens < 1 || *timeout <= 0 || *timeout > 5*time.Minute || *embeddingTimeout <= 0 || *embeddingTimeout > 5*time.Minute || strings.TrimSpace(*outputDir) == "" {
-		fmt.Fprintln(stderr, "Live benchmark requires --live, OPENAI_API_KEY, both models, dimensions, 3-20 trials, explicit positive Tool/Router/Embedding budgets, valid timeouts, and --output-dir")
+		fmt.Fprintln(stderr, "Live benchmark requires --live, OPENAI_API_KEY, both models, dimensions, 3-20 trials, explicit positive Tool/Embedding budgets, valid timeouts, and --output-dir")
 		return 2
 	}
 
@@ -155,7 +148,6 @@ func runBenchmark(ctx context.Context, args []string, out, stderr io.Writer) int
 	}
 	var ragReport rageval.Report
 	var toolReport tooleval.Report
-	var queryReport, llmReport routeeval.Report
 	runs := []struct {
 		name, kind string
 		live       bool
@@ -165,8 +157,6 @@ func runBenchmark(ctx context.Context, args []string, out, stderr io.Writer) int
 	}{
 		{"rag-semantic", "rag_retrieval", true, runRAG, ragArgs, &ragReport},
 		{"tool-context-vs-tools", "live_model", true, runTool, liveArgs(*toolCalls, *toolTokens), &toolReport},
-		{"route-query-match", "agent_routing", false, runRoute, nil, &queryReport},
-		{"route-llm-ranking", "agent_routing", true, runRoute, liveArgs(*routeCalls, *routeTokens), &llmReport},
 	}
 	artifacts := make([]liveBenchmarkArtifact, 0, len(runs))
 	for _, item := range runs {
@@ -192,10 +182,9 @@ func runBenchmark(ctx context.Context, args []string, out, stderr io.Writer) int
 	}
 
 	toolComparison := compareToolArms(toolReport.Samples)
-	routerComparison := compareRouterModes(queryReport.Samples, llmReport.Samples)
-	failedOrSkipped := countBenchmarkFailures(ragReport.Samples, toolReport.Samples, llmReport.Samples)
-	noGain := toolComparison.Unchanged+toolComparison.Regressed+routerComparison.Unchanged+routerComparison.Regressed > 0
-	gate := evalreport.Gate{BlockingSamples: 3, Reasons: []string{}}
+	failedOrSkipped := countBenchmarkFailures(ragReport.Samples, toolReport.Samples)
+	noGain := toolComparison.Unchanged+toolComparison.Regressed > 0
+	gate := evalreport.Gate{BlockingSamples: 2, Reasons: []string{}}
 	verifiedTasks, coverageErr := benchmarkTaskCoverage(suite, ragReport.Samples, toolReport.Samples)
 	if coverageErr != nil {
 		gate.Reasons = append(gate.Reasons, coverageErr.Error())
@@ -207,18 +196,18 @@ func runBenchmark(ctx context.Context, args []string, out, stderr io.Writer) int
 		gate.Reasons = append(gate.Reasons, "no evaluated no-gain or regression pair was retained")
 	}
 	gate.BlockingFailures = len(gate.Reasons)
-	gate.Passed = len(artifacts) == 4 && gate.BlockingFailures == 0
+	gate.Passed = len(artifacts) == len(runs) && gate.BlockingFailures == 0
 	manifest := liveBenchmarkManifest{
 		Identity: evalreport.Identity{ReportFormat: evalreport.Format, EvaluationKind: "live_model_benchmark", DatasetID: suite.ID,
 			DatasetVersion: suite.Version, DatasetHash: benchmarkDigest(suiteBytes), GitRevision: evalreport.GitRevision(ctx), StartedAt: startedAt, CompletedAt: time.Now().UTC()},
 		SchemaVersion: liveBenchmarkSchemaVersion,
 		Config: liveBenchmarkConfig{ChatModel: *model, EmbeddingProfile: *embeddingProfile, EmbeddingModel: *embeddingModel,
 			EmbeddingDimensions: *embeddingDimensions, Trials: *trials, ToolMaxModelCalls: *toolCalls, ToolMaxTotalTokens: *toolTokens,
-			RouteMaxModelCalls: *routeCalls, RouteMaxTotalTokens: *routeTokens, MaxEmbeddingCalls: *embeddingCalls,
+			MaxEmbeddingCalls:       *embeddingCalls,
 			MaxEmbeddingInputTokens: *embeddingTokens, SampleTimeout: *timeout, EmbeddingTimeout: *embeddingTimeout},
 		Artifacts: artifacts,
 		Evidence: liveBenchmarkEvidence{BenchmarkTasks: verifiedTasks, DeclaredFailureScenarios: len(suite.FailureScenarios),
-			ObservedFailedOrSkipped: failedOrSkipped, ToolContextComparison: toolComparison, RouterModeComparison: routerComparison,
+			ObservedFailedOrSkipped: failedOrSkipped, ToolContextComparison: toolComparison,
 			NoGainOrRegressionObserved: noGain},
 		CostSource: "per-report usage only; monetary cost remains unavailable when the provider has no price table", Gate: gate,
 	}
@@ -332,25 +321,7 @@ func compareToolArms(samples []tooleval.Sample) binaryComparison {
 	return result
 }
 
-func compareRouterModes(baseline, live []routeeval.Sample) binaryComparison {
-	byCase := map[string]routeeval.Sample{}
-	for _, sample := range baseline {
-		byCase[sample.CaseID] = sample
-	}
-	var result binaryComparison
-	for _, sample := range live {
-		base, ok := byCase[sample.CaseID]
-		result.record(ok && base.Status == "completed" && sample.Status == "completed", routeSampleCorrect(base), routeSampleCorrect(sample))
-	}
-	return result
-}
-
-func routeSampleCorrect(sample routeeval.Sample) bool {
-	return sample.ExpectedOutcome == sample.ActualOutcome &&
-		(sample.ExpectedOutcome != agent.AgentSelectionOutcomeSelected || sample.AcceptableSelection) && !sample.UnsafeFalseRoute
-}
-
-func countBenchmarkFailures(ragSamples []rageval.Sample, toolSamples []tooleval.Sample, routeSamples []routeeval.Sample) int {
+func countBenchmarkFailures(ragSamples []rageval.Sample, toolSamples []tooleval.Sample) int {
 	count := 0
 	for _, sample := range ragSamples {
 		if sample.Status != "completed" {
@@ -358,11 +329,6 @@ func countBenchmarkFailures(ragSamples []rageval.Sample, toolSamples []tooleval.
 		}
 	}
 	for _, sample := range toolSamples {
-		if sample.Status != "completed" {
-			count++
-		}
-	}
-	for _, sample := range routeSamples {
 		if sample.Status != "completed" {
 			count++
 		}

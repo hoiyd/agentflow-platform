@@ -29,7 +29,6 @@ func runModes(ctx context.Context, args []string, out, stderr io.Writer) int {
 	flags.IntVar(&opts.SampleTokens, "sample-max-tokens", 0, "same token ceiling reserved for every Run")
 	timeout := flags.Duration("timeout", time.Minute, "wall deadline per arm, at most 5m")
 	suiteTimeout := flags.Duration("suite-timeout", 5*time.Minute, "total suite deadline, at most 10m")
-	flags.StringVar(&opts.ApprovalPolicy, "approval-policy", "approve", "fixed Multi plan policy: approve, edit or reject")
 	enforce := flags.Bool("enforce", false, "exit 1 on incomplete arms or common-contract drift; quality remains an independent measurement")
 	if flags.Parse(args) != nil || flags.NArg() != 0 {
 		return 2

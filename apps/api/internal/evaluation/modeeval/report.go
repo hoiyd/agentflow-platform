@@ -13,16 +13,9 @@ import (
 
 type Options struct {
 	runtimehost.Options
-	DatasetPath    string `json:"-"`
-	ApprovalPolicy string `json:"approval_policy"`
+	DatasetPath string `json:"-"`
 }
 
-type Approval struct {
-	Action        string `json:"action"`
-	OriginalHash  string `json:"original_hash"`
-	SubmittedHash string `json:"submitted_hash"`
-	WaitMS        int64  `json:"wait_ms"`
-}
 type Sample struct {
 	Trial                int                   `json:"trial"`
 	Mode                 string                `json:"mode"`
@@ -39,14 +32,14 @@ type Sample struct {
 	Usage                domain.RunUsageTotals `json:"usage"`
 	CostMicros           *int64                `json:"cost_micros"`
 	ActiveMS             int64                 `json:"active_ms"`
-	ApprovalWaitMS       int64                 `json:"approval_wait_ms"`
-	WallMS               int64                 `json:"wall_ms"`
-	Iterations           int                   `json:"iterations"`
-	NoProgressIterations int                   `json:"no_progress_iterations"`
-	StopReason           string                `json:"stop_reason"`
-	StageMS              map[string]int64      `json:"stage_ms"`
-	Approvals            []Approval            `json:"approvals"`
-	Replay               domain.RunReplay      `json:"replay"`
+
+	WallMS               int64            `json:"wall_ms"`
+	Iterations           int              `json:"iterations"`
+	NoProgressIterations int              `json:"no_progress_iterations"`
+	StopReason           string           `json:"stop_reason"`
+	StageMS              map[string]int64 `json:"stage_ms"`
+
+	Replay domain.RunReplay `json:"replay"`
 }
 type Summary struct {
 	Samples      int     `json:"samples"`
@@ -152,7 +145,7 @@ func score(data Dataset, sample *Sample) {
 			}
 			previous = step.Output
 		}
-		if step.Role == "reviewer" || step.Role == "review" {
+		if step.Role == "review" {
 			reviewed = true
 		}
 	}

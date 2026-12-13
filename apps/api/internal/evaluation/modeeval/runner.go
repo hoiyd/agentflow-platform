@@ -13,9 +13,9 @@ import (
 // database and the canonical app composition, never an operator's existing data.
 func Run(ctx context.Context, opts Options) (report Report, err error) {
 	if opts.ModelTarget() == nil || !opts.ValidSuiteBudget() ||
-		!slices.Contains([]string{"approve", "edit", "reject"}, opts.ApprovalPolicy) ||
+
 		!slices.Contains([]string{"live_model", "deterministic_http_fixture"}, opts.EvidenceMode) {
-		return report, errors.New("require safe target, credential, 1-20 trials, positive shared and per-Run budgets, bounded deadlines and explicit approval/evidence policy")
+		return report, errors.New("require safe target, credential, 1-20 trials, positive shared and per-Run budgets, bounded deadlines and explicit evidence policy")
 	}
 	data, hash, err := loadDataset(opts.DatasetPath)
 	if err != nil {
@@ -34,10 +34,10 @@ func Run(ctx context.Context, opts Options) (report Report, err error) {
 			DatasetID: data.ID, DatasetVersion: data.Version, DatasetHash: hash,
 			GitRevision: opts.Revision, StartedAt: time.Now().UTC(),
 		},
-		SchemaVersion: "orchestration-mode-eval-v1", ExperimentAxis: "orchestration_mode",
+		SchemaVersion: "orchestration-mode-eval-v2", ExperimentAxis: "orchestration_mode",
 		SensorVersion: "sourced-json-and-durable-read-v1", Options: opts, Dataset: data, Samples: []Sample{},
 		Limitations: []string{
-			"Mode-specific prompts, Stage sequencing and approval are the tested orchestration bundle; final model inputs are not identical.",
+			"Mode-specific prompts and Stage sequencing are the tested orchestration bundle; final model inputs are not identical.",
 			"Empty Memory/Knowledge corpus with local fixed embedding transport; task evidence comes only from the scoped source file.",
 			"Tokens use production estimated preflight reservations and authoritative usage when available; no guarantee against provider-side billing overshoot.",
 			"Suite token admission reserves the same full per-Run ceiling before each arm, then returns unused capacity after settlement.",
@@ -47,11 +47,11 @@ func Run(ctx context.Context, opts Options) (report Report, err error) {
 	}
 	stop := ""
 	for trial := 1; trial <= opts.Trials; trial++ {
-		modes := []string{"single", "multi_agent", "autonomous"}
-		offset := (trial - 1) % 3
+		modes := []string{"single", "autonomous"}
+		offset := (trial - 1) % len(modes)
 		modes = append(modes[offset:], modes[:offset]...)
 		for _, mode := range modes {
-			s := Sample{Trial: trial, Mode: mode, Status: "not_evaluated", Findings: []string{}, Approvals: []Approval{}, StageMS: map[string]int64{}}
+			s := Sample{Trial: trial, Mode: mode, Status: "not_evaluated", Findings: []string{}, StageMS: map[string]int64{}}
 			if stop == "" {
 				stop = opts.StopReason(ctx, h.Requests(), report.TotalTokens, "canceled")
 			}

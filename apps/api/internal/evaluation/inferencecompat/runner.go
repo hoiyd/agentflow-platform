@@ -129,7 +129,7 @@ func Run(ctx context.Context, options Options) (Report, error) {
 		report.Checks = append(report.Checks, Check{Name: "structured_output", Status: "skipped", Detail: "route capability explicitly false"})
 	}
 	if options.AgentFlowBaseURL != "" {
-		for _, mode := range []string{"single", "multi_agent", "autonomous"} {
+		for _, mode := range []string{"single", "autonomous"} {
 			modeCtx, cancel := context.WithTimeout(ctx, options.RequestTimeout)
 			report.Modes = append(report.Modes, checkMode(modeCtx, client, options, mode))
 			cancel()
@@ -212,10 +212,10 @@ func targetHash(target Target) string {
 
 func gate(report Report) evalreport.Gate {
 	result := evalreport.Gate{Passed: true}
-	if len(report.Modes) != 3 {
+	if len(report.Modes) != 2 {
 		result.Passed = false
 		result.BlockingFailures++
-		result.Reasons = append(result.Reasons, "AgentFlow Single/Multi/Loop evidence is incomplete")
+		result.Reasons = append(result.Reasons, "AgentFlow Single/Loop evidence is incomplete")
 	}
 	for _, check := range report.Checks {
 		if check.Status == "failed" {

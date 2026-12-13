@@ -37,13 +37,6 @@ func TestRunProducesCompatibilityEvidence(t *testing.T) {
 			mu.Lock()
 			runModes[runID] = input.Mode
 			mu.Unlock()
-			status := domain.RunCompleted
-			if input.Mode == "multi_agent" {
-				status = domain.RunWaitingForUser
-			}
-			writeRunStream(w, runID, status)
-		case strings.HasSuffix(r.URL.Path, "/continue"):
-			runID := strings.TrimSuffix(strings.TrimPrefix(r.URL.Path, "/api/runs/"), "/continue")
 			writeRunStream(w, runID, domain.RunCompleted)
 		case strings.HasSuffix(r.URL.Path, "/cancel"):
 			mu.Lock()
@@ -88,7 +81,7 @@ func TestRunProducesCompatibilityEvidence(t *testing.T) {
 	if !report.Gate.Passed {
 		t.Fatalf("expected compatibility gate to pass: %#v", report.Gate.Reasons)
 	}
-	if len(report.Checks) != 11 || len(report.Modes) != 3 {
+	if len(report.Checks) != 11 || len(report.Modes) != 2 {
 		t.Fatalf("unexpected evidence surface: checks=%d modes=%d", len(report.Checks), len(report.Modes))
 	}
 	for _, mode := range report.Modes {

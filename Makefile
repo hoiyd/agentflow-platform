@@ -1,4 +1,4 @@
-.PHONY: help setup quickstart dev test golden-eval context-eval routing-eval benchmark-evidence llama-compatibility-evidence tokenization-calibration demo-check load-evidence release-recovery-drill contract-generate contract-check
+.PHONY: help setup quickstart dev test golden-eval context-eval benchmark-evidence llama-compatibility-evidence tokenization-calibration demo-check load-evidence release-recovery-drill contract-generate contract-check
 
 help:
 	@printf '%s\n' \
@@ -7,7 +7,6 @@ help:
 	  'make dev         Start API and web workbench without reinstalling dependencies' \
 	  'make golden-eval Run the isolated offline RAG regression gate' \
 	  'make context-eval Run the deterministic Context quality regression gate' \
-	  'make routing-eval Run the deterministic Agent routing calibration/holdout gate' \
 	  'make benchmark-evidence Build the offline CASE-001 benchmark evidence pack' \
 	  'make llama-compatibility-evidence Validate a live llama.cpp route and write INF-001 evidence' \
 	  'make tokenization-calibration Compare Context estimates with llama.cpp token counts and usage' \
@@ -31,9 +30,6 @@ golden-eval:
 
 context-eval:
 	@bash scripts/evaluation/eval.sh context --enforce
-
-routing-eval:
-	@bash scripts/evaluation/eval.sh route --enforce
 
 benchmark-evidence:
 	@bash scripts/evaluation/benchmark-evidence.sh

@@ -22,13 +22,6 @@ func checkMode(ctx context.Context, client *http.Client, options Options, mode s
 		evidence.Detail = err.Error()
 		return evidence
 	}
-	if mode == "multi_agent" && terminal == domain.RunWaitingForUser {
-		terminal, err = continueMulti(ctx, client, options, runID)
-		if err != nil {
-			evidence.Detail = err.Error()
-			return evidence
-		}
-	}
 	replay, err := fetchReplay(ctx, client, options, runID)
 	if err != nil {
 		evidence.Detail = err.Error()
@@ -186,21 +179,11 @@ func checkRunCancellation(ctx context.Context, client *http.Client, options Opti
 
 func startMode(ctx context.Context, client *http.Client, options Options, mode string) (string, domain.RunStatus, error) {
 	message := "Reply briefly with compatibility evidence."
-	if mode == "multi_agent" {
-		message = "Research the compatibility evidence, compare sources, and identify evidence gaps."
-	} else if mode == "autonomous" {
+	if mode == "autonomous" {
 		message = "The local model returned a response and token counts. Summarize those two observed facts in one sentence. All facts required are in this request."
 	}
 	payload := map[string]any{"workspace_id": options.WorkspaceID, "agent_id": options.AgentID, "message": message, "mode": mode}
 	return runSSERequest(ctx, client, options, http.MethodPost, "/api/chat", payload)
-}
-
-func continueMulti(ctx context.Context, client *http.Client, options Options, runID string) (domain.RunStatus, error) {
-	_, status, err := runSSERequest(ctx, client, options, http.MethodPost, "/api/runs/"+url.PathEscape(runID)+"/continue", map[string]any{
-		"plan":                 "Produce a brief compatibility response.",
-		"routing_requirements": map[string]any{"prohibited_tools": []string{"calculator", "get_current_time"}},
-	})
-	return status, err
 }
 
 func runSSERequest(ctx context.Context, client *http.Client, options Options, method, path string, payload any) (string, domain.RunStatus, error) {

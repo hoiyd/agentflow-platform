@@ -1,4 +1,4 @@
-// Package modeeval measures the existing Single/Multi/Loop orchestration bundle
+// Package modeeval measures the existing Single/Loop orchestration bundle
 // on one common task. It does not change ordinary Run Comparison eligibility.
 package modeeval
 
@@ -19,7 +19,7 @@ type Dataset struct {
 	Task             string                     `json:"task"`
 	Material         string                     `json:"material"`
 	Expected         map[string]json.RawMessage `json:"expected"`
-	ApprovalEdit     string                     `json:"approval_edit"`
+	ApprovalEdit     string                     `json:"approval_edit,omitempty"`
 	FailureInventory []string                   `json:"failure_inventory"`
 }
 
@@ -36,7 +36,7 @@ func loadDataset(path string) (Dataset, string, error) {
 	}
 	decoder := json.NewDecoder(strings.NewReader(string(content)))
 	decoder.DisallowUnknownFields()
-	if decoder.Decode(&data) != nil || decoder.Decode(new(any)) != io.EOF || data.SchemaVersion != "orchestration-task-v1" || data.ID == "" || data.Version == "" || data.Task == "" || data.Material == "" || len(data.Material) > 8192 || len(data.Expected) != 6 || data.ApprovalEdit == "" || len(data.FailureInventory) < 7 {
+	if decoder.Decode(&data) != nil || decoder.Decode(new(any)) != io.EOF || data.SchemaVersion != "orchestration-task-v1" || data.ID == "" || data.Version == "" || data.Task == "" || data.Material == "" || len(data.Material) > 8192 || len(data.Expected) != 6 || len(data.FailureInventory) < 7 {
 		return data, "", errors.New("invalid orchestration-task-v1 dataset")
 	}
 	for _, field := range []string{"record", "region", "cap", "state", "source", "quote"} {
