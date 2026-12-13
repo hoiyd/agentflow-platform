@@ -90,22 +90,16 @@ test("two authenticated owners: shared Workspace capacity, spoof rejection, canc
   }
 });
 
-for (const mode of ["Single agent", "Multi-agent", "Bounded loop"]) {
+for (const mode of ["Single agent", "Bounded loop"]) {
   test(`${mode}: owner capacity survives a multi-round Tool loop and staged continuation`, async ({ page }, testInfo) => {
     const session = await signIn(page);
-    const capability = `ownertools${mode.toLowerCase().replace(/[^a-z]/g, "")}`;
     const agent = await createWorkspaceChatAgent(page, session.personal_workspace, `Owner Tools ${mode}`, {
-      tools: ["get_current_time"], routing_hints: { capabilities: [capability], task_examples: ["owner-tools: implement and test a Go backend API with time zone evidence."], exclusions: [] }
+      tools: ["get_current_time"]
     });
     await page.getByRole("button", { name: "New conversation", exact: true }).click();
     await page.getByRole("region", { name: "Chat mode", exact: true }).getByRole("button", { name: new RegExp(mode) }).click();
     await page.getByPlaceholder("Ask AgentFlow anything...").fill("owner-tools: implement and test a Go backend API with time zone evidence.");
     await page.getByRole("button", { name: "Send message", exact: true }).click();
-    if (mode === "Multi-agent") {
-      await page.getByText("Routing requirements", { exact: true }).click();
-      await page.getByRole("textbox", { name: "Preferred capabilities", exact: true }).fill(capability);
-      await page.getByRole("button", { name: "Approve & Continue", exact: true }).click();
-    }
     await expect(page.getByLabel("Task status: completed", { exact: true })).toBeVisible();
     const id = await runId(page);
     const replay = await (await page.request.get(`${api}/api/runs/${id}/replay`)).json();

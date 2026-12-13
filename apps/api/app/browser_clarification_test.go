@@ -33,20 +33,12 @@ type browserModelRequest struct {
 }
 
 func (f *browserProvider) clarificationResponse(w http.ResponseWriter, input browserModelRequest, task string) bool {
-	if !strings.Contains(input.currentTask(), "clarification-gate") {
+	if !strings.Contains(input.currentTask(), "clarification-gate") && !(strings.Contains(input.currentTask(), "pause-for-audience") && input.Messages[len(input.Messages)-1].Role == "user") {
 		return false
 	}
 	control := false
 	for _, d := range input.Tools {
 		control = control || d.Function.Name == "request_user_input"
-	}
-	for _, m := range input.Messages {
-		if m.Role == "system" && strings.Contains(m.Content, "Worker collaboration role") {
-			if control || !strings.Contains(task, "Engineering leads") {
-				f.reject(w, "isolated worker did not receive durable clarification, or inherited question authority")
-				return true
-			}
-		}
 	}
 	answerSeen := false
 	for i, m := range input.Messages {

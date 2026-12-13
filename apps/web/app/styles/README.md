@@ -28,8 +28,6 @@ legacy stylesheet underneath a second override file.
 | `workbench/evidence-comparison.css`, `runtime-diagnostics.css`, `recovery-summary.css`, `operator-attention.css` | Focused evaluation and diagnostic surfaces |
 | `collaboration/panel.css` | Shared trace shell and controls |
 | `collaboration/autonomous.css` | Loop metrics, iterations and human input |
-| `collaboration/dag.css` | Multi-Agent execution graph |
-| `collaboration/plan-steps.css` | Plan approval, step output and attachments |
 | `knowledge/layout.css`, `documents.css`, `retrieval.css`, `evaluation.css` | Knowledge shell and task-specific sections |
 | `knowledge/scope.css` | Shared Knowledge filter fields, Chat scope dialog and saved Replay scope |
 | `run-usage.css` | Usage ledger and Budget detail |

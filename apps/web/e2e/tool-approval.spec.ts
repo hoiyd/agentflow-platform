@@ -8,18 +8,16 @@ test("exact-call approval survives reload and executes once across runtime modes
   const workspace = await defaultWorkspaceID(page);
   const headers = { "X-Workspace-ID": workspace };
   const agent = await createWorkspaceChatAgent(page, workspace, "Report editor", {
-    tools: ["file_write", "file_patch"],
-    routing_hints: { capabilities: ["report"], task_examples: ["tool-approval-gate: revise the managed report"], exclusions: [] }
+    tools: ["file_write", "file_patch"]
   });
   const evidence = [];
   try {
-    for (const mode of ["Single agent", "Multi-agent", "Bounded loop"] as const) {
+    for (const mode of ["Single agent", "Bounded loop"] as const) {
       await page.getByRole("button", { name: "New conversation", exact: true }).click();
       await page.getByRole("region", { name: "Chat mode" }).getByRole("button", { name: new RegExp(mode) }).click();
       const task = `tool-approval-gate-${mode.split(" ")[0].toLowerCase()}: revise the managed report`;
       await page.getByPlaceholder("Ask AgentFlow anything...").fill(task);
       await page.getByRole("button", { name: "Send message", exact: true }).click();
-      if (mode === "Multi-agent") await page.getByRole("button", { name: "Approve & Continue", exact: true }).click();
       const panel = page.getByRole("region", { name: "Tool approvals", exact: true });
       await expect(panel.getByText("Approval required", { exact: true })).toBeVisible();
       const run = (await page.getByRole("link", { name: "View trace", exact: true }).getAttribute("href"))!.split("/").at(-1)!;

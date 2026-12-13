@@ -1,14 +1,9 @@
 import { Fragment, type RefObject } from "react";
 import { GitBranch, LoaderCircle, PanelRightOpen } from "lucide-react";
 
-import type { AgentInfo, AgentRoutingRequirements, ChatMode, Message, TaskState } from "../../lib/api";
+import type { ChatMode, Message, TaskState } from "../../lib/api";
 import { AutonomousPanel, type AutonomousProgress } from "./AutonomousPanel";
-import { CollaborationDag } from "./CollaborationDag";
-import {
-  CollaborationPanel,
-  collaborationRoles,
-  type CollaborationStepView
-} from "./CollaborationPanels";
+import type { CollaborationStepView } from "./CollaborationPanels";
 import { MessageCitations, renderMarkdown } from "./MarkdownContent";
 import { ModeChooser } from "./ModeChooser";
 import { TaskStatePanel } from "./TaskStatePanel";
@@ -31,13 +26,11 @@ type ChatWorkspaceProps = {
   clarificationLoading?:boolean;
   clarificationError?:string;
   onClarificationResume?:(question:Clarification,answers:Record<string,string>)=>void;
-  agents: AgentInfo[];
   autonomousProgress: AutonomousProgress | null;
   chatMode: ChatMode;
   collaborationSteps: CollaborationStepView[];
   isCanceling: boolean;
   isCollaborationPanelOpen: boolean;
-  isContinuing: boolean;
   isResuming: boolean;
   isStreaming: boolean;
   isTaskStatePanelOpen: boolean;
@@ -47,22 +40,13 @@ type ChatWorkspaceProps = {
   toolProgress?: ToolProgress[];
   messagesRef: RefObject<HTMLElement | null>;
   onCancel: () => void;
-  onContinue: (plan?: string, requirements?: AgentRoutingRequirements) => void;
   onModeChange: (mode: ChatMode) => void;
   onPanelOpenChange: (open: boolean) => void;
   onPromptSelect: (prompt: string) => void;
-  onRoleSelect: (role: string) => void;
-  onRoutingRequirementsChange: (requirements: AgentRoutingRequirements) => void;
   onTaskStateClose: () => void;
   onTaskStateRefresh: () => void;
-  onPlanDraftChange: (value: string) => void;
-  planDraft: string;
-  routingRequirements: AgentRoutingRequirements;
   runStatus: string;
-  selectedRole: string;
   showAutonomousTrace: boolean;
-  showCollaborationDag: boolean;
-  showCollaborationPanel: boolean;
   taskState: TaskState | null;
   taskStateError: string;
   taskStateLoading: boolean;
@@ -71,67 +55,43 @@ type ChatWorkspaceProps = {
 
 export function ChatWorkspace(props: ChatWorkspaceProps) {
   const {
-    agents,
     autonomousProgress,
     chatMode,
     collaborationSteps,
     isCanceling,
     isCollaborationPanelOpen,
-    isContinuing,
     isResuming,
     isStreaming,
     isTaskStatePanelOpen,
     messages,
     messagesRef,
     onCancel,
-    onContinue,
     onModeChange,
     onPanelOpenChange,
-    onPlanDraftChange,
     onPromptSelect,
-    onRoleSelect,
-    onRoutingRequirementsChange,
     onTaskStateClose,
     onTaskStateRefresh,
-    planDraft,
-    routingRequirements,
     runStatus,
-    selectedRole,
     showAutonomousTrace,
-    showCollaborationDag,
-    showCollaborationPanel,
     taskState,
     taskStateError,
     taskStateLoading,
     useExpandedConversationWidth
   } = props;
   const { kind: interrupt, approvalIsLatest } = selectRunInterrupt(props.clarifications ?? [], props.toolApprovals ?? [], runStatus);
-  const hasClarification = interrupt === "clarification";
   const hasApproval = interrupt === "tool_approval";
   const clarificationUnavailable = Boolean(props.clarificationLoading || props.clarificationError || props.approvalLoading || props.approvalError);
-  const awaitingPlanApproval = chatMode === "multi_agent" && runStatus === "waiting_for_user" && !hasClarification && !hasApproval && !clarificationUnavailable;
 
   return (
     <section
       className={`chat-workspace ${useExpandedConversationWidth ? "expanded-content" : ""} ${
-        showCollaborationPanel && isCollaborationPanelOpen ? "with-collaboration" : ""
-      } ${isTaskStatePanelOpen ? "with-task-state" : ""} ${showCollaborationDag && isCollaborationPanelOpen ? "with-collaboration-dag" : ""}`}
+        isCollaborationPanelOpen ? "with-collaboration" : ""
+      } ${isTaskStatePanelOpen ? "with-task-state" : ""}`}
     >
-      {showCollaborationDag && isCollaborationPanelOpen ? (
-        <CollaborationDag
-          activeRole={selectedRole}
-          agents={agents}
-          className="collaboration-dag-standalone"
-          onSelectRole={onRoleSelect}
-          roles={collaborationRoles}
-          runStatus={runStatus}
-          steps={collaborationSteps}
-        />
-      ) : null}
       <div className="conversation-column">
         <ModeChooser chatMode={chatMode} disabled={isStreaming} setChatMode={onModeChange} />
         <section className="messages" ref={messagesRef}>
-          {showCollaborationPanel && !isCollaborationPanelOpen ? (
+          {showAutonomousTrace && !isCollaborationPanelOpen ? (
             <div className="trace-reveal-row">
               <button
                 className="collaboration-rail-toggle trace-panel-toggle"
@@ -139,11 +99,7 @@ export function ChatWorkspace(props: ChatWorkspaceProps) {
                 type="button"
               >
                 <PanelRightOpen size={14} />
-                {awaitingPlanApproval
-                  ? "Review Plan & Continue"
-                  : showAutonomousTrace
-                    ? "Show Autonomous Trace"
-                    : "Show Collaboration Trace"}
+                Show Autonomous Trace
               </button>
             </div>
           ) : null}
@@ -184,8 +140,7 @@ export function ChatWorkspace(props: ChatWorkspaceProps) {
           ) : null}
         </section>
       </div>
-      {showCollaborationPanel && isCollaborationPanelOpen ? (
-        showAutonomousTrace ? (
+      {isCollaborationPanelOpen ? (
           <AutonomousPanel
             isCanceling={isCanceling}
             onCancel={onCancel}
@@ -194,23 +149,6 @@ export function ChatWorkspace(props: ChatWorkspaceProps) {
             runStatus={runStatus}
             steps={collaborationSteps}
           />
-        ) : (
-          <CollaborationPanel
-            hasStructuredClarification={hasClarification||hasApproval||clarificationUnavailable}
-            agents={agents}
-            isBusy={isStreaming || isCanceling}
-            isContinuing={isContinuing}
-            onCollapse={() => onPanelOpenChange(false)}
-            onContinue={onContinue}
-            planDraft={planDraft}
-            routingRequirements={routingRequirements}
-            runStatus={runStatus}
-            selectedRole={selectedRole}
-            setPlanDraft={onPlanDraftChange}
-            setRoutingRequirements={onRoutingRequirementsChange}
-            steps={collaborationSteps}
-          />
-        )
       ) : null}
       {isTaskStatePanelOpen ? (
         <TaskStatePanel
@@ -231,7 +169,7 @@ function EmptyConversation({ onPromptSelect }: { onPromptSelect: (prompt: string
       <div className="empty-mark"><GitBranch size={22} strokeWidth={1.5} /></div>
       <span className="empty-eyebrow">Ready to run</span>
       <h2>What should the agents work on?</h2>
-      <p>Describe an outcome. Choose direct chat for quick work, collaboration for a reviewed plan, or autonomous mode for bounded execution.</p>
+      <p>Describe an outcome. Choose direct chat for quick work or autonomous mode for bounded execution.</p>
       <div className="starter-prompts" aria-label="Starter prompts">
         <button onClick={() => onPromptSelect("Compare two implementation approaches and recommend one.")} type="button">Compare approaches</button>
         <button onClick={() => onPromptSelect("Research this topic, cite evidence, and summarize the result.")} type="button">Run research</button>

@@ -1,4 +1,4 @@
-import { Bot, Repeat2, Users } from "lucide-react";
+import { Bot, Repeat2 } from "lucide-react";
 
 import type { ChatMode } from "../../lib/api";
 
@@ -20,16 +20,6 @@ export function ModeChooser({ chatMode, disabled, setChatMode }: ModeChooserProp
         <Bot size={16} />
         <span>Direct</span>
         <strong>Single agent</strong>
-      </button>
-      <button
-        className={chatMode === "multi_agent" ? "active" : ""}
-        disabled={disabled}
-        onClick={() => setChatMode("multi_agent")}
-        type="button"
-      >
-        <Users size={16} />
-        <span>Coordinate</span>
-        <strong>Multi-agent</strong>
       </button>
       <button
         className={chatMode === "autonomous" ? "active" : ""}

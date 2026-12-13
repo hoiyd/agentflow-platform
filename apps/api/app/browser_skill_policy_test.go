@@ -51,7 +51,7 @@ func (f *browserProvider) skillPolicyResponse(w http.ResponseWriter, input brows
 				body++
 			}
 			advertised = advertised || strings.Contains(message.Content, "<available_skill>") && strings.Contains(message.Content, `"name":"`+name+`"`)
-			if message.Role == "tool" {
+			if message.Role == "tool" && message.ToolCallID != "provider-question" {
 				observations++
 			}
 		}

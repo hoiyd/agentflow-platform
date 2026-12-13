@@ -10,8 +10,7 @@ test("Skill invocation intent and dependency readiness survive persistence and s
   const headers = { "X-Workspace-ID": workspace };
   const agent = await createWorkspaceChatAgent(page, workspace, "Report reviewer", {
     tools: ["calculator"], skills: ["manual-review", "auto-review"],
-    skill_policies: { "auto-review": "explicit_only" },
-    routing_hints: { capabilities: ["report-review"], task_examples: ["skill-policy-gate"], exclusions: [] }
+    skill_policies: { "auto-review": "explicit_only" }
   });
   await page.getByRole("button", { name: "Configure", exact: true }).click();
   await expect(page.getByText("web_search: Credential unavailable", { exact: true })).toBeVisible();
@@ -51,8 +50,8 @@ test("Skill invocation intent and dependency readiness survive persistence and s
   await expect(page.getByRole("checkbox", { name: "Allow calculator in this Workspace", exact: true })).toBeChecked();
   await page.getByRole("button", { name: "Chat", exact: true }).click();
   for (const [mode, explicit, marker] of [
-    ["Single agent", false, "implicit"], ["Multi-agent", false, "implicit"],
-    ["Single agent", true, "explicit"], ["Multi-agent", true, "explicit"], ["Bounded loop", true, "explicit"],
+    ["Single agent", false, "implicit"],
+    ["Single agent", true, "explicit"], ["Bounded loop", true, "explicit"],
     ["Single agent", false, "binding"]
   ] as const) {
     await page.getByRole("button", { name: "New conversation", exact: true }).click();
@@ -60,11 +59,6 @@ test("Skill invocation intent and dependency readiness survive persistence and s
     await page.getByRole("region", { name: "Chat mode" }).getByRole("button", { name: new RegExp(mode) }).click();
     await page.getByPlaceholder("Ask AgentFlow anything...").fill(`${explicit ? "/skill:manual-review " : ""}skill-policy-gate-${marker}: review a report`);
     await page.getByRole("button", { name: "Send message", exact: true }).click();
-    if (mode === "Multi-agent") {
-      await page.getByText("Routing requirements", { exact: true }).click();
-      await page.getByRole("textbox", { name: "Preferred capabilities", exact: true }).fill("report-review");
-      await page.getByRole("button", { name: "Approve & Continue", exact: true }).click();
-    }
     await expect(page.locator(".message.assistant").last()).toContainText(mode === "Single agent" && !explicit ? "Explicit invocation required; no method loaded." : "Review includes verified facts and open questions.", { timeout: 45000 });
     const id = (await page.getByRole("link", { name: "View trace", exact: true }).getAttribute("href"))!.split("/").at(-1)!;
     await expect.poll(async () => {
@@ -114,5 +108,5 @@ test("Skill invocation intent and dependency readiness survive persistence and s
   expect((await oldResponse.json()).runtime_snapshot.agent.skill_policies["auto-review"]).toBe("explicit_only");
   runs.push({ mode: "Single agent", marker: "auto", explicit: false, task: "skill-policy-gate-auto: review a report", run_id: autoID, snapshot: autoReplay.runtime_snapshot, events: autoReplay.run_events, evidence: autoReplay.projection.skill_evidence });
   const readiness = await (await request.get("http://127.0.0.1:18080/api/skills", { headers })).json();
-  await test.info().attach("skill-policy-evidence.json", { body: JSON.stringify({ schema: "skill-policy-browser-v1", workspace_id: workspace, agent, readiness, runs, checks: ["real UI/API/Postgres", "explicit vs denied automatic", "generated Planner prefix is not user intent", "frozen binding policy", "all modes", "reload"], limitations: ["deterministic provider, not live method quality", "no shell or implicit Tool grants"] }, null, 2), contentType: "application/json" });
+  await test.info().attach("skill-policy-evidence.json", { body: JSON.stringify({ schema: "skill-policy-browser-v1", workspace_id: workspace, agent, readiness, runs, checks: ["real UI/API/Postgres", "explicit vs denied automatic", "frozen binding policy", "all modes", "reload"], limitations: ["deterministic provider, not live method quality", "no shell or implicit Tool grants"] }, null, 2), contentType: "application/json" });
 });

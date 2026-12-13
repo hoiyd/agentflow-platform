@@ -16,7 +16,6 @@ export type PartialOutput = ContractSchemas["PartialOutput"];
 export type ToolProgress = ContractSchemas["ToolProgress"];
 export type ChatEvent = Exclude<ContractSchemas["ChatStreamEvent"], RunEvent>;
 export type AgentInfo = ContractSchemas["Agent"];
-export type AgentRoutingRequirements = ContractSchemas["AgentRoutingRequirements"];
 export type ToolInfo = ContractSchemas["ToolInfo"];
 export type SkillInfo = ContractSchemas["SkillMetadata"];
 export type SkillEvidence = ContractSchemas["SkillEvidence"];

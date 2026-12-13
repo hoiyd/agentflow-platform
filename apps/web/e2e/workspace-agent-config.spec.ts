@@ -38,7 +38,6 @@ test("Workspace Agent copies and Tool switches are private, durable and usable f
   expect(agent.is_template).toBe(false);
   expect(agent.tools).toEqual(template.tools);
   expect(agent.skills ?? []).toEqual(template.skills ?? []);
-  expect(agent.routing_hints).toEqual(template.routing_hints);
   expect(agents.find((item: {id: string}) => item.id === template.id)).toEqual(template);
   await page.getByRole("button", {name: /^Agent: /}).click();
   const options = page.getByRole("listbox", {name: "Agent", exact: true}).getByRole("option");
@@ -98,7 +97,7 @@ test("Workspace Agent copies and Tool switches are private, durable and usable f
       const scope = {...otherHeaders, "X-Workspace-ID": workspace};
       expect((await other.request.get(`${api}/api/agents/${agent.id}`, {headers: scope})).status()).toBe(404);
       const before = await (await other.request.get(`${api}/api/conversations`, {headers: scope})).json();
-      for (const mode of ["single", "multi_agent", "autonomous"]) {
+      for (const mode of ["single", "autonomous"]) {
         const foreign = await other.request.post(`${api}/api/chat`, {headers: scope, data: {agent_id: agent.id, message: "Foreign Agent", mode}});
         const after = await (await other.request.get(`${api}/api/conversations`, {headers: scope})).json();
         expect(after, `${mode} must reject before creating a Conversation`).toEqual(before);

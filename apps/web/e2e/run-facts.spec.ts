@@ -72,7 +72,7 @@ test("Agent changes preserve accepted Run facts and only configure the next subm
   await info.attach("run-facts-evidence.json", {contentType:"application/json", body:JSON.stringify({workspace_id:workspace, conversation_id:conversation.id, original, next, baseline, prompt, checks:["select/create/archive preserve accepted Run and inbox", "rejection restores Run and input", "real accepted submit uses next Agent", "persisted mode and reload"], limitations:["deterministic provider", "injected rejection only", "desktop only"]}, null, 2)});
 });
 
-for (const mode of ["single", "multi_agent", "autonomous"] as const) {
+for (const mode of ["single", "autonomous"] as const) {
   for (const degradation of ["empty", "unknown", "failed"] as const) {
     test(`history restores frozen ${mode} mode despite ${degradation} Stage reads`, async ({page, request}, info) => {
       await page.goto("/workspace");
@@ -89,7 +89,7 @@ for (const mode of ["single", "multi_agent", "autonomous"] as const) {
       const run = runs.find((item:{conversation_id:string}) => item.conversation_id === conversation.id);
       expect(run.mode).toBe(mode);
       expect(run).not.toHaveProperty("runtime_snapshot");
-      const label = mode === "single" ? "Direct Single agent" : mode === "multi_agent" ? "Coordinate Multi-agent" : "Autonomous Bounded loop";
+      const label = mode === "single" ? "Direct Single agent" : "Autonomous Bounded loop";
       // Keep one fault and one interceptor per context, including explicit reload.
       // Projection and messages remain real; no routing-pattern churn during reads.
       const stageURL = `${api}/api/runs/${run.id}/collaboration_steps`;

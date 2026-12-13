@@ -17,7 +17,7 @@ type Options = {
 export function useConversationHistory({ workspace, session, onModeRestored: handleChatModeChange }: Options) {
   const { activeId, setActiveId, setConversations, setMessages, setError } = workspace;
   const { setRunState } = session;
-  const { setCollaborationSteps, setPlanDraft } = session.trace;
+  const { setCollaborationSteps } = session.trace;
   const [taskState, setTaskState] = useState<TaskState | null>(null);
   const [taskStateError, setTaskStateError] = useState("");
   const [isTaskStateLoading, setIsTaskStateLoading] = useState(false);
@@ -192,15 +192,12 @@ export function useConversationHistory({ workspace, session, onModeRestored: han
     if (errors.length > 0) setError(errors.join("; "));
     // Frozen mode is authoritative; only legacy records need Stage inference.
     if (run.mode) {
-      handleChatModeChange(run.mode, true);
+      handleChatModeChange(run.mode === "autonomous" ? "autonomous" : "single", true);
     } else if (steps.some((step) => autonomousRoles.some((role) => role.id === step.role))) {
       handleChatModeChange("autonomous", true);
-    } else if (steps.length > 0) {
-      handleChatModeChange("multi_agent", true);
     } else if (stepsResult.status === "fulfilled") {
       handleChatModeChange("single", true);
     }
-    setPlanDraft(steps.find((step) => step.role === "planner")?.output ?? "");
   }
 
   return { conversationRequests, activateConversation, refreshConversations, loadConversation, refreshTaskState,

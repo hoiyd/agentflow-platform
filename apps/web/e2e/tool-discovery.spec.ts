@@ -4,7 +4,7 @@ import { createWorkspaceChatAgent, defaultWorkspaceID } from "./fixtures/workspa
 test.skip(process.env.AGENTFLOW_TOOL_DISCOVERY_TEST !== "1", "opt-in lazy Schema production composition required");
 const api = "http://127.0.0.1:18080";
 
-for (const mode of ["Single agent", "Multi-agent", "Bounded loop", "Single agent unloaded call"]) {
+for (const mode of ["Single agent", "Bounded loop", "Single agent unloaded call"]) {
   test(`${mode}: bounded discovery reaches the real Binding and survives reload`, async ({ page, request }, info) => {
     const errors: string[] = [];
     page.on("pageerror", error => errors.push(error.message));
@@ -12,22 +12,15 @@ for (const mode of ["Single agent", "Multi-agent", "Bounded loop", "Single agent
     await page.goto("/workspace");
     await expect(page.getByText("API connected", { exact: true })).toBeVisible();
     const workspace = await defaultWorkspaceID(page);
-    const capability = `discovery${mode.toLowerCase().replace(/[^a-z]/g, "")}`;
     const agent = await createWorkspaceChatAgent(page, workspace, `Discovery ${mode}`, {
       system_prompt: "Discover and use calculator for arithmetic.", tools: ["calculator"],
-      description: "tool-discovery calculator calculate arithmetic specialist",
-      routing_hints: { capabilities: [capability, "calculator", "calculate"], task_examples: ["tool-discovery calculator arithmetic"], exclusions: [] }
+      description: "tool-discovery calculator calculate arithmetic specialist"
     });
     const selectedMode = mode === "Single agent unloaded call" ? "Single agent" : mode;
     await page.getByRole("region", { name: "Chat mode", exact: true }).getByRole("button", { name: new RegExp(selectedMode) }).click();
     const prompt = mode === "Single agent unloaded call" ? "tool-discovery-unloaded: calculate 1 + 1" : "tool-discovery: calculate 1 + 1";
     await page.getByPlaceholder("Ask AgentFlow anything...").fill(prompt);
     await page.getByRole("button", { name: "Send message", exact: true }).click();
-    if (mode === "Multi-agent") {
-      await page.getByText("Routing requirements", { exact: true }).click();
-      await page.getByRole("textbox", { name: "Preferred capabilities", exact: true }).fill(capability);
-      await page.getByRole("button", { name: "Approve & Continue" }).click();
-    }
     await expect(page.getByLabel("Task status: completed", { exact: true })).toBeVisible();
     await expect(page.locator(".message.assistant").last()).toContainText("Evidence saved.");
     const href = await page.getByRole("link", { name: "View trace" }).getAttribute("href");

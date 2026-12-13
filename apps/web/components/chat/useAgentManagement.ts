@@ -289,7 +289,6 @@ export function useAgentManagement(isStreaming: boolean) {
 function blankAgentDraft(): AgentConfigDraft {
   return {
     name: "", description: "", system_prompt: "You are a helpful AgentFlow agent.",
-    routing_hints: { capabilities: [], task_examples: [], exclusions: [] },
     tools: [], skills: [], memory_enabled: true, retrieval_enabled: true
   };
 }
@@ -299,11 +298,6 @@ function agentToConfigDraft(agent: AgentInfo): AgentConfigDraft {
     name: agent.name,
     description: agent.description,
     system_prompt: agent.system_prompt,
-    routing_hints: {
-      capabilities: agent.routing_hints?.capabilities ?? [],
-      task_examples: agent.routing_hints?.task_examples ?? [],
-      exclusions: agent.routing_hints?.exclusions ?? []
-    },
     tools: agent.tools ?? [],
     skills: agent.skills ?? [],
     ...(agent.skill_policies ? { skill_policies: { ...agent.skill_policies } } : {}),

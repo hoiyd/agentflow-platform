@@ -9,7 +9,6 @@ test("Project instructions workbench: select, submit all modes and inspect saved
   const headers = { "X-Workspace-ID": workspace };
   const api = "http://127.0.0.1:18080";
   const agent = await createWorkspaceChatAgent(page, workspace, "Reviewed project reporter", {
-    routing_hints: { capabilities: ["project-guidance"], task_examples: ["project-guidance-gate"], exclusions: [] }
   });
   const errors: string[] = [];
   page.on("pageerror", error => errors.push(error.message));
@@ -65,7 +64,7 @@ test("Project instructions workbench: select, submit all modes and inspect saved
     await page.reload();
     await expect(selected).toBeVisible();
 
-    for (const mode of ["Single agent", "Multi-agent", "Bounded loop"]) {
+    for (const mode of ["Single agent", "Bounded loop"]) {
       await page.getByRole("button", { name: "New conversation", exact: true }).click();
       await page.getByRole("region", { name: "Chat mode" }).getByRole("button", { name: new RegExp(mode) }).click();
       await info.attach(`project-instructions-composer-${mode.replaceAll(" ", "-").toLowerCase()}.png`, { body: await page.locator(".composer").screenshot(), contentType: "image/png" });
@@ -73,11 +72,6 @@ test("Project instructions workbench: select, submit all modes and inspect saved
       await page.getByPlaceholder("Ask AgentFlow anything...").fill("project-guidance-gate: summarize authorized report material");
       await page.getByRole("button", { name: "Send message", exact: true }).click();
       expect((await submitted).postDataJSON().project_context).toEqual({ root: "project", paths: ["report.md"] });
-      if (mode === "Multi-agent") {
-        await page.getByText("Routing requirements", { exact: true }).click();
-        await page.getByRole("textbox", { name: "Preferred capabilities", exact: true }).fill("project-guidance");
-        await page.getByRole("button", { name: "Approve & Continue", exact: true }).click();
-      }
       await expect(selected).toBeEnabled();
       const runId = (await page.getByRole("link", { name: "View trace", exact: true }).getAttribute("href"))!.split("/").at(-1)!;
       const replay = await (await request.get(`${api}/api/runs/${runId}/replay`, { headers })).json();

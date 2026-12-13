@@ -49,7 +49,7 @@ export function ChatShell({ initialConversationId = "", initialView = "chat" }: 
     editingConversationId, conversationTitleDraft, isSavingConversationTitle,
     startEditingTitle, cancelEditingTitle, setConversationTitleDraft, saveTitle
   } = workspace;
-  const [chatMode, setChatMode] = useState<ChatMode>("multi_agent");
+  const [chatMode, setChatMode] = useState<ChatMode>("single");
 	const [planOnly, setPlanOnly] = useState(false);
   const [sidePanel, setSidePanel] = useState<ChatSidePanel>("trace");
   const [view, setView] = useState<ChatView>(initialView);
@@ -71,29 +71,27 @@ export function ChatShell({ initialConversationId = "", initialView = "chat" }: 
     onHistoryHandoff: () => conversationRequests.cancel(),
     onReload: (conversationId, command) => command === "rejected" && !conversationId
       ? refreshConversations(undefined, true)
-      : command === "continuing" || command === "resuming" || command === "rejected"
+      : command === "resuming" || command === "rejected"
       ? loadConversation(conversationId)
       : refreshConversations(conversationId),
     onSubmissionStart: (mode) => {
       const previous = sidePanel;
-      setSidePanel(mode === "multi_agent" || mode === "autonomous" ? "trace" : "closed");
+      setSidePanel(mode === "autonomous" ? "trace" : "closed");
       return () => setSidePanel(previous);
     }
   });
   const {
-    runState, isStreaming, isContinuingRun, isResumingRun, isCancelingRun,
-    continuePlan: handleContinuePlan, cancel: handleCancelRun
+    runState, isStreaming, isResumingRun, isCancelingRun,
+    cancel: handleCancelRun
   } = session;
   const {
-    collaborationSteps, autonomousProgress,
-    selectedCollaborationRole, setSelectedCollaborationRole,
-    planDraft, setPlanDraft, routingRequirements, setRoutingRequirements
+    collaborationSteps, autonomousProgress
   } = session.trace;
   const verification = useCompletionVerification();
   const toolCatalog = useToolCatalog();
   const agentManager = useAgentManagement(isStreaming);
   const {
-    agents, workspaceAgents, activeAgent, activeAgentId, isAgentDescriptionExpanded, agentsError,
+    workspaceAgents, activeAgent, activeAgentId, isAgentDescriptionExpanded, agentsError,
     skills, skillsError, refreshSkills, isNewAgentFormOpen, isCreatingAgent, refreshAgents,
     closeAgentForms, selectAgent, openAgentConfig, toggleDescription, handleOpenNewAgentForm
   } = agentManager;
@@ -103,7 +101,6 @@ export function ChatShell({ initialConversationId = "", initialView = "chat" }: 
     workspace, session, onModeRestored: handleChatModeChange
   });
 
-  const showCollaborationPanel = chatMode === "multi_agent" || chatMode === "autonomous";
   const clarification=session.clarification;
   const answerKey=useRef<{body:string;key:string}|null>(null);
   async function answerQuestion(question:Clarification,answers:Record<string,string>){
@@ -112,15 +109,13 @@ export function ChatShell({ initialConversationId = "", initialView = "chat" }: 
     await session.resumeClarification(question.id,question.status==="pending"?{version:question.version,answers,idempotency_key:answerKey.current.key}:undefined);
     clarification.refresh();
   }
-  const showCollaborationDag = chatMode === "multi_agent";
   const showAutonomousTrace = chatMode === "autonomous";
-  const isCollaborationPanelOpen = showCollaborationPanel && sidePanel === "trace";
+  const isCollaborationPanelOpen = showAutonomousTrace && sidePanel === "trace";
   const isTaskStatePanelOpen = sidePanel === "task_state";
   const useExpandedConversationWidth =
-    !isTaskStatePanelOpen && (chatMode === "single" || (showCollaborationPanel && !isCollaborationPanelOpen));
+    !isTaskStatePanelOpen && !isCollaborationPanelOpen;
   const interrupt = selectRunInterrupt(clarification.items, session.toolApprovals.items, runState?.status ?? "");
   const interruptUnavailable = !clarification.ready || !session.toolApprovals.ready;
-  const isAwaitingPlanApproval = chatMode === "multi_agent" && runState?.status === "waiting_for_user" && !interruptUnavailable && !interrupt.kind;
   const isAwaitingToolApproval = runState?.status === "waiting_for_user" && interrupt.kind === "tool_approval";
   const isAwaitingClarification = runState?.status === "waiting_for_user" && (interrupt.kind === "clarification" || interruptUnavailable);
   const isTerminalRun = !!runState && isTerminalRunStatus(runState.status);
@@ -133,17 +128,11 @@ export function ChatShell({ initialConversationId = "", initialView = "chat" }: 
       runState.status === "waiting_for_user");
   const isRunStreaming =
     isStreaming ||
-    isContinuingRun ||
     isResumingRun ||
     runState?.status === "running" ||
     runState?.status === "canceling";
   const canStartHandoff = !readOnly && !isCreatingConversation && !isRunStreaming &&
     runState?.status !== "queued" && (chatMode !== "single" || !!activeAgent);
-  const visibleCollaborationRole =
-    selectedCollaborationRole === "planner" ||
-    collaborationSteps.some((step) => step.role === selectedCollaborationRole)
-      ? selectedCollaborationRole
-      : "planner";
 
   useEffect(() => {
     void refreshConversations(initialConversationId || undefined);
@@ -176,7 +165,7 @@ export function ChatShell({ initialConversationId = "", initialView = "chat" }: 
     setSidePanel((current) =>
       preserveTaskState && current === "task_state"
         ? current
-        : mode === "multi_agent" || mode === "autonomous"
+        : mode === "autonomous"
           ? "trace"
           : "closed"
     );
@@ -230,7 +219,7 @@ export function ChatShell({ initialConversationId = "", initialView = "chat" }: 
   }
 
   async function handleDeleteConversation(conversationId: string) {
-    if (isStreaming || isContinuingRun || isResumingRun) {
+    if (isStreaming || isResumingRun) {
       return;
     }
     const confirmed = window.confirm("Delete this conversation? This cannot be undone.");
@@ -286,7 +275,7 @@ export function ChatShell({ initialConversationId = "", initialView = "chat" }: 
   async function handleSubmit(event: FormEvent) {
     event.preventDefault();
     const content = input.trim();
-    if (!content || conversationCreationPending.current || isStreaming || isAwaitingToolApproval || isAwaitingClarification || isAwaitingPlanApproval || (chatMode === "single" && !activeAgent)) return;
+    if (!content || conversationCreationPending.current || isStreaming || isAwaitingToolApproval || isAwaitingClarification || (chatMode === "single" && !activeAgent)) return;
     await submitChat(content);
   }
 
@@ -307,7 +296,7 @@ export function ChatShell({ initialConversationId = "", initialView = "chat" }: 
         activeId={activeId}
         apiConnectionStatus={apiConnectionStatus}
         conversations={conversations}
-        isBusy={isCreatingConversation || isStreaming || isContinuingRun}
+        isBusy={isCreatingConversation || isStreaming}
         isCollapsed={isSidebarCollapsed}
         isOpen={isSidebarOpen}
         onCollapseChange={() => setIsSidebarCollapsed((current) => !current)}
@@ -373,13 +362,11 @@ export function ChatShell({ initialConversationId = "", initialView = "chat" }: 
               });
               session.toolApprovals.refresh();
             }}
-            agents={agents}
             autonomousProgress={autonomousProgress}
             chatMode={chatMode}
             collaborationSteps={collaborationSteps}
             isCanceling={isCancelingRun || runState?.status === "canceling"}
             isCollaborationPanelOpen={isCollaborationPanelOpen}
-            isContinuing={isContinuingRun}
             isResuming={isResumingRun}
             isStreaming={isStreaming}
             isTaskStatePanelOpen={isTaskStatePanelOpen}
@@ -389,22 +376,13 @@ export function ChatShell({ initialConversationId = "", initialView = "chat" }: 
             toolProgress={session.toolProgress}
             messagesRef={messagesRef}
             onCancel={() => void handleCancelRun()}
-            onContinue={handleContinuePlan}
             onModeChange={handleChatModeChange}
             onPanelOpenChange={(open) => setSidePanel(open ? "trace" : "closed")}
-            onPlanDraftChange={setPlanDraft}
             onPromptSelect={setInput}
-            onRoleSelect={setSelectedCollaborationRole}
-            onRoutingRequirementsChange={setRoutingRequirements}
             onTaskStateClose={() => setSidePanel("closed")}
             onTaskStateRefresh={() => void refreshTaskState()}
-            planDraft={planDraft}
-            routingRequirements={routingRequirements}
             runStatus={runState?.status ?? ""}
-            selectedRole={visibleCollaborationRole}
             showAutonomousTrace={showAutonomousTrace}
-            showCollaborationDag={showCollaborationDag}
-            showCollaborationPanel={showCollaborationPanel}
             taskState={taskState}
             taskStateError={taskStateError}
             taskStateLoading={isTaskStateLoading}
@@ -415,8 +393,8 @@ export function ChatShell({ initialConversationId = "", initialView = "chat" }: 
         {view === "chat" ? (
           <ChatComposer
             projectGuidance={<ProjectGuidanceControl value={project.value} onChange={project.change}
-              disabled={isRunStreaming || isAwaitingToolApproval || isAwaitingPlanApproval || isAwaitingClarification || Boolean(runState && ["queued", "failed_recoverable"].includes(runState.status))} />}
-            knowledgeScope={<KnowledgeScopeControl values={knowledge.scope.values} onChange={knowledge.scope.change} disabled={isStreaming || isAwaitingToolApproval || isAwaitingPlanApproval || isAwaitingClarification} />}
+              disabled={isRunStreaming || isAwaitingToolApproval || isAwaitingClarification || Boolean(runState && ["queued", "failed_recoverable"].includes(runState.status))} />}
+            knowledgeScope={<KnowledgeScopeControl values={knowledge.scope.values} onChange={knowledge.scope.change} disabled={isStreaming || isAwaitingToolApproval || isAwaitingClarification} />}
 			planOnly={planOnly} onPlanOnlyChange={setPlanOnly}
             inbox={activeId && runState && !isCreatingConversation ? <RunInbox key={activeId} conversationId={activeId} runId={runState.id} mode={chatMode} agentId={activeAgentId}
               planOnly={planOnly} executionConstraint={runState.executionConstraint}
@@ -437,7 +415,6 @@ export function ChatShell({ initialConversationId = "", initialView = "chat" }: 
             isAgentDescriptionExpanded={isAgentDescriptionExpanded}
             isAwaitingClarification={isAwaitingClarification}
             isAwaitingToolApproval={isAwaitingToolApproval}
-            isAwaitingPlanApproval={isAwaitingPlanApproval}
             isCreatingAgent={isCreatingAgent}
             isNewAgentFormOpen={isNewAgentFormOpen}
             isStreaming={isCreatingConversation || isStreaming || Boolean(runState && ["running","queued","canceling"].includes(runState.status))}

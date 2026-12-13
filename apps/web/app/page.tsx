@@ -1,7 +1,7 @@
 import Link from "next/link";
 import {
   ArrowRight, ArrowUpRight, AudioLines, Bot, Braces, Database, FileCheck2,
-  Layers3, Repeat2, SlidersHorizontal, Users, Wrench
+  Layers3, Repeat2, SlidersHorizontal, Wrench
 } from "lucide-react";
 import { ProductDemo } from "../components/home/ProductDemo";
 
@@ -14,13 +14,6 @@ const executionModes = [
     shape: "Request / Tool rounds / Answer",
     body: "One Agent owns the task, calls tools as needed, and streams its answer.",
     use: "Direct requests and tool-assisted work"
-  },
-  {
-    icon: Users,
-    title: "Multi-agent",
-    shape: "Plan / Approve / Execute / Review",
-    body: "Approve a plan, route work to an isolated Worker stage, then review and finalize within one Run.",
-    use: "Planned work with a separate review stage"
   },
   {
     icon: Repeat2,
@@ -122,7 +115,7 @@ export default function Page() {
         <header className="home-section-header">
           <p className="home-kicker">Execution modes</p>
           <h2 id="modes-title">Use the least orchestration the task needs.</h2>
-          <p>Three execution shapes. One shared runtime, Tool contract, and event history.</p>
+          <p>Two execution modes. One shared runtime, Tool contract, and event history.</p>
         </header>
         <div className="home-mode-list">
           {executionModes.map(mode => (

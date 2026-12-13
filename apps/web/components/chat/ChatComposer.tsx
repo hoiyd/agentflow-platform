@@ -26,7 +26,6 @@ type ChatComposerProps = {
   isAgentDescriptionExpanded: boolean;
   isAwaitingClarification?: boolean;
   isAwaitingToolApproval?: boolean;
-  isAwaitingPlanApproval: boolean;
   isCreatingAgent: boolean;
   isNewAgentFormOpen: boolean;
   isStreaming: boolean;
@@ -54,7 +53,6 @@ export function ChatComposer(props: ChatComposerProps) {
     isAgentDescriptionExpanded,
     isAwaitingClarification = false,
     isAwaitingToolApproval = false,
-    isAwaitingPlanApproval,
     isCreatingAgent,
     isNewAgentFormOpen,
     isStreaming,
@@ -68,7 +66,7 @@ export function ChatComposer(props: ChatComposerProps) {
     showAgentActions
   } = props;
   const needsAgent = chatMode === "single" && !activeAgent;
-  const awaitingInput = isAwaitingToolApproval || isAwaitingClarification || isAwaitingPlanApproval;
+  const awaitingInput = isAwaitingToolApproval || isAwaitingClarification;
   const descriptionId = useId();
   const boundSkills = activeAgent?.skills ?? [];
   const hasAutomaticSkill = boundSkills.some(name => skillReadiness(props.availableSkills?.find(item => item.name === name), activeAgent!, props.availableTools).policy === "automatic");
@@ -175,8 +173,7 @@ export function ChatComposer(props: ChatComposerProps) {
           placeholder={
             needsAgent ? "Create an agent to start a conversation..." : isAwaitingToolApproval
               ? "Review the Tool approval above, then continue." : isAwaitingClarification
-              ? "Answer the clarification above, then continue." : isAwaitingPlanApproval
-              ? "Review and edit the plan in Collaboration Trace, then continue."
+              ? "Answer the clarification above, then continue."
               : "Ask AgentFlow anything..."
           }
         />

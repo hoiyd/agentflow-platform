@@ -126,9 +126,9 @@ test("Workspace MCP connections: UI lifecycle, real calls and durable Replay", a
   const screenshot = test.info().outputPath("workspace-mcp-connections.png");
   await page.screenshot({ path: screenshot });
   await test.info().attach("workspace-mcp-connections.png", { path: screenshot, contentType: "image/png" });
-  const agent = await createWorkspaceChatAgent(page, workspace, "Workspace docs reader", { tools: [toolName], routing_hints: { capabilities: ["public-docs"], task_examples: ["mcp-gate"], exclusions: [] } });
+  const agent = await createWorkspaceChatAgent(page, workspace, "Workspace docs reader", { tools: [toolName] });
   const runs = [];
-  for (const mode of ["Single agent", "Multi-agent", "Bounded loop"]) {
+  for (const mode of ["Single agent", "Bounded loop"]) {
     const creation = page.waitForResponse(response => response.request().method() === "POST" && new URL(response.url()).pathname === "/api/conversations");
     await page.getByRole("button", { name: "New conversation", exact: true }).click();
     const created = await creation;
@@ -138,18 +138,13 @@ test("Workspace MCP connections: UI lifecycle, real calls and durable Replay", a
     await page.getByRole("region", { name: "Chat mode" }).getByRole("button", { name: new RegExp(mode) }).click();
     await page.getByPlaceholder("Ask AgentFlow anything...").fill("mcp-gate: read the public project guide");
     await page.getByRole("button", { name: "Send message", exact: true }).click();
-    if (mode === "Multi-agent") {
-      await page.getByText("Routing requirements", { exact: true }).click();
-      await page.getByRole("textbox", { name: "Preferred capabilities", exact: true }).fill("public-docs");
-      await page.getByRole("button", { name: "Approve & Continue", exact: true }).click();
-    }
     await expect(page.getByLabel("Task status: completed", { exact: true })).toBeVisible({ timeout: 45_000 });
     await expect(page.locator(".message.assistant").last()).toContainText("MCP evidence confirmed");
     const runID = (await page.getByRole("link", { name: "View trace", exact: true }).getAttribute("href"))!.split("/").at(-1)!;
     const replay = await (await request.get(`http://127.0.0.1:18080/api/runs/${runID}/replay`, { headers })).json();
     expect(replay.run.status).toBe("completed");
     expect(replay.run.conversation_id).toBe(conversation.id);
-    expect(replay.runtime_snapshot.mode).toBe(mode === "Single agent" ? "single" : mode === "Multi-agent" ? "multi_agent" : "autonomous");
+    expect(replay.runtime_snapshot.mode).toBe(mode === "Single agent" ? "single" : "autonomous");
     expect(replay.run_events.some((e: { type: string; payload: { tool_name?: string } }) => e.type === "tool.completed" && e.payload.tool_name === toolName)).toBe(true);
     expect(JSON.stringify(replay)).not.toContain(fixture.token);
     runs.push({ mode, run_id: runID, conversation_id: conversation.id, source: replay.runtime_snapshot.tools.find((t: { name: string }) => t.name === toolName)?.source });
@@ -159,10 +154,10 @@ test("Workspace MCP connections: UI lifecycle, real calls and durable Replay", a
   await page.getByRole("button", { name: "New conversation", exact: true }).click();
   expect((await creation).status()).toBe(201);
   await expect(page.getByRole("link", { name: "View trace", exact: true })).toHaveCount(0);
-  await page.getByRole("region", { name: "Chat mode" }).getByRole("button", { name: /Multi-agent/ }).click();
-  await page.getByPlaceholder("Ask AgentFlow anything...").fill("mcp-gate: read the public project guide");
+  await page.getByRole("region", { name: "Chat mode" }).getByRole("button", { name: /Single agent/ }).click();
+  await page.getByPlaceholder("Ask AgentFlow anything...").fill("clarification-gate: confirm the audience before reading the guide");
   await page.getByRole("button", { name: "Send message", exact: true }).click();
-  await expect(page.getByRole("button", { name: "Approve & Continue", exact: true })).toBeVisible();
+  await expect(page.getByLabel("Your answer", { exact: true })).toBeVisible();
   const waitingRun = (await page.getByRole("link", { name: "View trace", exact: true }).getAttribute("href"))!.split("/").at(-1)!;
   const callsBefore = (await (await request.get("http://127.0.0.1:18080/__fixture/mcp")).json()).calls;
   await page.getByRole("button", { name: "Tools", exact: true }).click();
@@ -170,8 +165,9 @@ test("Workspace MCP connections: UI lifecycle, real calls and durable Replay", a
   await row.getByRole("button", { name: "Disable connection", exact: true }).click();
   await expect(row.getByText("Disabled", { exact: true })).toBeVisible();
   await page.getByRole("button", { name: "Chat", exact: true }).click();
-  const continuation = page.waitForResponse(response => response.url().endsWith(`/api/runs/${waitingRun}/continue`));
-  await page.getByRole("button", { name: "Approve & Continue", exact: true }).click();
+  const continuation = page.waitForResponse(response => response.url().includes(`/api/runs/${waitingRun}/clarifications/`) && response.url().endsWith("/resume"));
+  await page.getByLabel("Your answer", { exact: true }).fill("Engineering leads");
+  await page.getByRole("button", { name: "Answer and continue", exact: true }).click();
   expect(await (await continuation).text()).toMatch(/frozen tool|no longer installed|unavailable/i);
   const waitingReplay = await (await request.get(`http://127.0.0.1:18080/api/runs/${waitingRun}/replay`, { headers })).json();
   expect(waitingReplay.run.status).toBe("waiting_for_user");
@@ -183,6 +179,6 @@ test("Workspace MCP connections: UI lifecycle, real calls and durable Replay", a
   await expect(row).toHaveCount(0);
   for (const run of runs) expect((await request.get(`http://127.0.0.1:18080/api/runs/${run.run_id}/replay`, { headers })).ok()).toBe(true);
   const evidence = test.info().outputPath("workspace-mcp-evidence.json");
-  await writeFile(evidence, JSON.stringify({ schema: "workspace-mcp-browser-v1", workspace_id: workspace, connection_id: connection.id, agent_id: agent.id, fixture: "app/browser_mcp_test.go", transport: "streamable_http", task: "mcp-gate: read the public project guide", runs, rejected_continuation: { run_id: waitingRun, status: waitingReplay.run.status, calls_before: callsBefore, calls_after: callsBefore }, checks: ["UI authentication failure and correction", "discovery without grants", "explicit reviewed tool selection", "reload persistence", "three runtime modes", "secret-free Replay", "disabled connection blocks frozen continuation without invocation", "disable and delete preserve historical evidence"], limitations: ["synthetic model and MCP service; not live model quality"] }, null, 2));
+  await writeFile(evidence, JSON.stringify({ schema: "workspace-mcp-browser-v1", workspace_id: workspace, connection_id: connection.id, agent_id: agent.id, fixture: "app/browser_mcp_test.go", transport: "streamable_http", task: "mcp-gate: read the public project guide", runs, rejected_continuation: { run_id: waitingRun, status: waitingReplay.run.status, calls_before: callsBefore, calls_after: callsBefore }, checks: ["UI authentication failure and correction", "discovery without grants", "explicit reviewed tool selection", "reload persistence", "two runtime modes", "secret-free Replay", "disabled connection blocks frozen continuation without invocation", "disable and delete preserve historical evidence"], limitations: ["synthetic model and MCP service; not live model quality"] }, null, 2));
   await test.info().attach("workspace-mcp-evidence.json", { path: evidence, contentType: "application/json" });
 });

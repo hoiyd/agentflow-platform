@@ -35,8 +35,6 @@ async function configureAgent(page: Page, name: string) {
   await dialog.getByLabel("Name", { exact: true }).fill(name);
   await dialog.getByRole("textbox", { name: "Description", exact: true }).fill("state-protocol structured evidence specialist");
   await dialog.getByRole("textbox", { name: "System prompt", exact: true }).fill("Use fixture-method and update_task_state to preserve evidence.");
-  await dialog.getByText("Routing signals", { exact: true }).click();
-  await dialog.getByRole("textbox", { name: "Capabilities", exact: true }).fill(name.toLowerCase().replace(/[^a-z]/g, ""));
   await dialog.getByLabel("Memory retrieval", { exact: true }).uncheck();
   await dialog.getByLabel("Knowledge retrieval", { exact: true }).uncheck();
   await dialog.getByLabel("fixture-method", { exact: true }).check();
@@ -96,8 +94,8 @@ async function retainRun(request: APIRequestContext, runId: string, prompt: stri
   return { replay, effects: effects.effects };
 }
 
-for (const mode of ["Single agent", "Multi-agent", "Bounded loop"]) {
-  test(`${mode}: Skill + reasoning continuation + ${mode === "Multi-agent" ? "isolated read-only Worker" : "guarded Task State write"}`, async ({ page, request }) => {
+for (const mode of ["Single agent", "Bounded loop"]) {
+  test(`${mode}: Skill + reasoning continuation + ${"guarded Task State write"}`, async ({ page, request }) => {
     await configureAgent(page, `Functional ${mode}`);
     const skills = await read(request, "/api/skills");
     expect(skills.some((skill: { name: string }) => skill.name === "fixture-method")).toBe(true);
@@ -105,11 +103,6 @@ for (const mode of ["Single agent", "Multi-agent", "Bounded loop"]) {
     await page.getByRole("region", { name: "Chat mode", exact: true }).getByRole("button", { name: new RegExp(mode) }).click();
     const prompt = "state-protocol: preserve structured evidence using fixture-method";
     await submit(page, prompt);
-    if (mode === "Multi-agent") {
-      await page.getByText("Routing requirements", { exact: true }).click();
-      await page.getByRole("textbox", { name: "Preferred capabilities", exact: true }).fill("functionalmultiagent");
-      await page.getByRole("button", { name: "Approve & Continue" }).click();
-    }
     await expect(page.getByLabel("Task status: completed", { exact: true })).toBeVisible();
     await expect(page.locator(".message.assistant").last()).toContainText("Evidence saved.");
     await expect(page.locator(".message.assistant").last()).not.toContainText("Provisional tool commentary");
@@ -117,7 +110,7 @@ for (const mode of ["Single agent", "Multi-agent", "Bounded loop"]) {
     const runId = await identity(page);
     const { replay, effects } = await retainRun(request, runId, prompt);
     expect(replay.run.status).toBe("completed");
-    expect(replay.runtime_snapshot.mode).toBe(mode === "Single agent" ? "single" : mode === "Multi-agent" ? "multi_agent" : "autonomous");
+    expect(replay.runtime_snapshot.mode).toBe(mode === "Single agent" ? "single" : "autonomous");
     expect(replay.runtime_snapshot.model_routing.routes.some((route: { model: string }) => route.model === "fixture-model")).toBe(true);
     expect(replay.runtime_snapshot.embedding.model).toBe("fixture-embedding");
     expect(replay.runtime_snapshot.skills.some((skill: { name: string; instructions: string }) => skill.name === "fixture-method" && skill.instructions.includes("FIXTURE_SKILL_BODY"))).toBe(true);
@@ -125,30 +118,21 @@ for (const mode of ["Single agent", "Multi-agent", "Bounded loop"]) {
     expect(replay.projection.invariant_failures ?? []).toEqual([]);
     const conversationId = replay.run.conversation_id;
     const state = await read(request, `/api/conversations/${conversationId}/task-state`);
-    if (mode === "Multi-agent") {
-      expect(replay.task_state_revisions).toHaveLength(0);
-      expect(state.version).toBe(0);
-      expect(effects).toHaveLength(0);
-      const toolEvents = replay.run_events.filter((event: { type: string }) => event.type === "tool.completed");
-      expect(toolEvents).toHaveLength(2);
-      for (const event of toolEvents) expect(event.stage_id).toBeTruthy();
-    } else {
-      expect(replay.task_state_revisions).toHaveLength(1);
-      expect(effects.filter((effect: { status: string }) => effect.status === "committed")).toHaveLength(1);
-      const receipt = effects.find((effect: { status: string }) => effect.status === "committed");
-      expect(receipt.turn_id).toBeTruthy();
-      if (mode === "Single agent") expect(receipt.stage_id ?? "").toBe("");
-      else expect(receipt.stage_id).toBeTruthy();
-      expect(state.version).toBe(1);
-      expect(state.goal).toBe("Preserve evidence");
-      expect(state.tasks[0].details).toBe("Exact durable fact");
-      const stale = await request.patch(`${api}/api/conversations/${conversationId}/task-state`, {
-        data: { expected_version: 0, operations: [{ type: "set_goal", goal: "stale overwrite" }] }
-      });
-      expect(stale.status()).toBe(409);
-      expect((await read(request, `/api/conversations/${conversationId}/task-state`)).goal).toBe("Preserve evidence");
-      expect(await read(request, `/api/conversations/${conversationId}/task-state/revisions`)).toHaveLength(1);
-    }
+    expect(replay.task_state_revisions).toHaveLength(1);
+    expect(effects.filter((effect: { status: string }) => effect.status === "committed")).toHaveLength(1);
+    const receipt = effects.find((effect: { status: string }) => effect.status === "committed");
+    expect(receipt.turn_id).toBeTruthy();
+    if (mode === "Single agent") expect(receipt.stage_id ?? "").toBe("");
+    else expect(receipt.stage_id).toBeTruthy();
+    expect(state.version).toBe(1);
+    expect(state.goal).toBe("Preserve evidence");
+    expect(state.tasks[0].details).toBe("Exact durable fact");
+    const stale = await request.patch(`${api}/api/conversations/${conversationId}/task-state`, {
+      data: { expected_version: 0, operations: [{ type: "set_goal", goal: "stale overwrite" }] }
+    });
+    expect(stale.status()).toBe(409);
+    expect((await read(request, `/api/conversations/${conversationId}/task-state`)).goal).toBe("Preserve evidence");
+    expect(await read(request, `/api/conversations/${conversationId}/task-state/revisions`)).toHaveLength(1);
     // Delay only the real Stage HTTP response; the backend still reads Postgres.
     // Task State refresh must not invalidate the in-flight history/Trace lease.
     let releaseTrace!: () => void;
@@ -182,12 +166,8 @@ for (const mode of ["Single agent", "Multi-agent", "Bounded loop"]) {
     }
     await page.getByRole("button", { name: "Hide task state", exact: true }).click();
     await expect(page.getByLabel("Task status: completed", { exact: true })).toBeVisible();
-    if (mode === "Multi-agent") {
-      await page.getByRole("button", { name: "Show Collaboration Trace", exact: true }).click();
-      await expect(page.locator(".dag-node-status")).toHaveText(["completed", "completed", "completed", "completed", "completed"]);
-    }
     await page.getByRole("button", { name: /^Task state/ }).click();
-    await expect(page.getByRole("complementary", { name: "Conversation task state" })).toContainText(mode === "Multi-agent" ? "No structured task facts" : "Exact durable fact");
+    await expect(page.getByRole("complementary", { name: "Conversation task state" })).toContainText("Exact durable fact");
     await page.getByRole("link", { name: "View trace" }).click();
     await expect(page.getByRole("heading", { name: "Run replay", exact: true })).toBeVisible();
     await expect(page.locator(".replay-status")).toHaveText("completed");

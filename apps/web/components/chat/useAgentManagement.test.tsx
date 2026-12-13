@@ -76,7 +76,6 @@ it("copies the complete template only on request and preserves the draft on crea
   const template = {
     ...agent("template_writer", "Writer"), is_template: true, description: "Evidence writer",
     system_prompt: "Write with evidence.", tools: ["calculator"], skills: ["writing"],
-    routing_hints: { capabilities: ["writing"], task_examples: ["Write a report"], exclusions: ["coding"] },
     memory_enabled: false, retrieval_enabled: false
   };
   vi.mocked(listAgents).mockResolvedValue([template]);
@@ -89,7 +88,7 @@ it("copies the complete template only on request and preserves the draft on crea
   act(() => result.current.selectNewAgentTemplate(template.id));
   expect(result.current.newAgentDraft).toEqual({
     name: "Copy of Writer", description: template.description, system_prompt: template.system_prompt,
-    tools: template.tools, skills: template.skills, routing_hints: template.routing_hints,
+    tools: template.tools, skills: template.skills,
     memory_enabled: false, retrieval_enabled: false
   });
   act(() => result.current.toggleNewAgentTool("calculator"));
