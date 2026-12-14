@@ -60,7 +60,7 @@ func exerciseFrozenGuidanceFaults(t *testing.T, call func(string, any) string, d
 			tc.change(snapshot.ProjectGuidance)
 			write(run, snapshot)
 			before := providerCalls()
-			response := call("/api/runs/"+run.ID+"/continue", map[string]any{"plan": "guidance-gate: reject corrupt frozen context"})
+			response := call("/api/runs/"+run.ID+"/resume", map[string]any{})
 			if !strings.Contains(response, "project_guidance_") || providerCalls() != before {
 				t.Fatalf("corrupt frozen guidance reached execution: %s", response)
 			}

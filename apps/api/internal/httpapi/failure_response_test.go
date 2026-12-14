@@ -8,8 +8,6 @@ import (
 	"strings"
 	"testing"
 
-	"agentflow-platform/apps/api/app/runcommands"
-	agentpkg "agentflow-platform/apps/api/internal/agent"
 	"agentflow-platform/apps/api/internal/failure"
 )
 
@@ -110,24 +108,6 @@ func TestFailureChatChunkUsesTheSameSafeContract(t *testing.T) {
 	}
 }
 
-func TestContinuationFailurePolicyPreservesRetryableRunState(t *testing.T) {
-	if status, failRun := continuationFailurePolicy(&agentpkg.PreExecutionRejection{Err: errors.New("run is not waiting for user input")}); status != http.StatusConflict || failRun {
-		t.Fatalf("state conflict policy: status=%d fail_run=%t", status, failRun)
-	}
-	if status, failRun := continuationFailurePolicy(errors.New("worker failed")); status != http.StatusInternalServerError || !failRun {
-		t.Fatalf("terminal failure policy: status=%d fail_run=%t", status, failRun)
-	}
-	if status, failRun := continuationFailurePolicy(agentpkg.ErrNoEligibleAgent); status != http.StatusUnprocessableEntity || !failRun {
-		t.Fatalf("no-route policy: status=%d fail_run=%t", status, failRun)
-	}
-	if status, failRun := continuationFailurePolicy(agentpkg.ErrNoSuitableAgent); status != http.StatusUnprocessableEntity || !failRun {
-		t.Fatalf("no-suitable policy: status=%d fail_run=%t", status, failRun)
-	}
-	if status, failRun := continuationFailurePolicy(agentpkg.ErrInvalidRoutingRequirements); status != http.StatusUnprocessableEntity || !failRun {
-		t.Fatalf("invalid routing requirements policy: status=%d fail_run=%t", status, failRun)
-	}
-}
-
 func TestFormatHTTPFailureLogKeepsRawErrorAndCorrelationFields(t *testing.T) {
 	request := httptest.NewRequest(http.MethodPost, "/api/rag/search?query=private", nil)
 	info := failure.Info{
@@ -171,9 +151,4 @@ func decodeAPIErrorResponse(t *testing.T, recorder *httptest.ResponseRecorder) a
 		t.Fatalf("decode API error response: %v body=%s", err, recorder.Body.String())
 	}
 	return response
-}
-
-func continuationFailurePolicy(err error) (int, bool) {
-	reason, fail := runcommands.ContinuationFailurePolicy(err)
-	return commandStatus(reason), fail
 }

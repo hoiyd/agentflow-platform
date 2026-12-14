@@ -79,7 +79,6 @@ stable tie-breaker.
 
 That first successful decision establishes Run-level route affinity. Later
 Turns validate and reuse the same route rather than silently switching models.
-Multi-Agent Worker Stages use the route frozen by their owning Run.
 
 If every route is excluded, the Turn fails before a provider request with
 `model_route_unavailable`. It does not silently use the default model.
@@ -89,8 +88,8 @@ IDs, exclusion reason codes, the selected route and actual provider/model. The
 event contains no endpoint credentials or secret values. Physical request
 details remain owned by Model Request Capture.
 
-The selected Chat LLM covers Turn Engine calls in Single, Multi-Agent, and
-Autonomous modes, including model-assisted Agent selection. Context compaction,
+The selected Chat LLM covers Turn Engine calls in Single and
+Autonomous modes. Context compaction,
 adaptive Memory extraction, and conversation title generation resolve that same
 Run route. They cannot fall back to another Chat LLM.
 

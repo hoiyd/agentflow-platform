@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState, type SetStateAction } from "react";
 import {
-  cancelRun, continueRun, getRunProjection, observeRunEvents, streamChat,
-  type AgentRoutingRequirements, type ChatMode
+  cancelRun, getRunProjection, observeRunEvents, streamChat,
+  type ChatMode
 } from "../../lib/api";
 import { createLatestRequestController } from "../../lib/latest-request";
 import { answerClarification, resumeClarification, type ClarificationAnswerRequest } from "../../lib/clarification-api";
@@ -28,7 +28,6 @@ type SubmissionSettings = {
 };
 type Command =
   | ({ kind: "submitting"; content: string } & SubmissionSettings)
-  | { kind: "continuing"; plan: string; requirements: AgentRoutingRequirements }
   | { kind: "resuming"; questionId?:string; answer?:ClarificationAnswerRequest; approvalId?:string; approvalDecision?:ToolApprovalDecision };
 type Activity = "idle" | Command["kind"];
 type Workspace = Pick<ReturnType<typeof useConversationWorkspace>,
@@ -42,7 +41,7 @@ type SessionOptions = {
   onSubmissionStart: (mode: ChatMode) => () => void;
 };
 type EventOptions = Omit<Parameters<typeof createRunEventHandler>[0],
-  "setAutonomousProgress" | "setCollaborationSteps" | "setError" | "setMessages" | "setPlanDraft" | "setRunState" | "onReasoning">;
+  "setAutonomousProgress" | "setCollaborationSteps" | "setError" | "setMessages" | "setRunState" | "onReasoning">;
 
 // One owner for command admission, optimistic drafts and connection leases.
 // Activity is not the durable Run status; cancellation may overlap a command.
@@ -87,10 +86,10 @@ export function useRunSession(options: SessionOptions) {
     setToolProgress(items => restoreToolProgress(items, snapshot.tool_progress ?? [], snapshot.run.run_id));
   }, []);
 
-  const { setAutonomousProgress, setCollaborationSteps, setPlanDraft } = trace;
+  const { setAutonomousProgress, setCollaborationSteps } = trace;
   const { setMessages, setError } = options.workspace;
   const createHandler = useCallback((context: EventOptions) => createRunEventHandler({
-    ...context, setAutonomousProgress, setCollaborationSteps, setPlanDraft,
+    ...context, setAutonomousProgress, setCollaborationSteps,
     setMessages, setError, setRunState,
     onToolProgress: (event) => setToolProgress(items => applyToolProgress(items, event, runRef.current?.id ?? "")),
     onReasoning: (entry) => setReasoning((items) => {
@@ -104,7 +103,7 @@ export function useRunSession(options: SessionOptions) {
       }
       return [...items, entry].slice(-32);
     })
-  }), [setAutonomousProgress, setCollaborationSteps, setPlanDraft, setMessages, setError, setRunState]);
+  }), [setAutonomousProgress, setCollaborationSteps, setMessages, setError, setRunState]);
 
   useEffect(() => () => {
     streams.cancel();
@@ -237,8 +236,6 @@ export function useRunSession(options: SessionOptions) {
       if (!onNewConversation) workspace.setInput("");
       clearRun();
       rollbackLayout = onSubmissionStart(command.mode);
-    } else if (command.kind === "continuing") {
-      trace.setPlanDraft(command.plan);
     } else {
       if (!command.approvalDecision || command.approvalDecision.decision === "approve") setRunState(previousRun ? { ...previousRun, status: "running" } : null);
     }
@@ -281,8 +278,6 @@ export function useRunSession(options: SessionOptions) {
         await streamChat({ conversation_id: conversationId || undefined, agent_id: command.agentId || undefined,
           mode: command.mode, message: command.content, completion_contract: command.completionContract, execution_constraint: command.executionConstraint, knowledge_filter: command.knowledgeFilter, project_context: command.projectContext }, onEvent, request.signal);
         if (onNewConversation && request.isCurrent() && !conversationId) throw new Error("The new conversation was not acknowledged.");
-      } else if (command.kind === "continuing") {
-        await continueRun({ run_id: runId, plan: command.plan, routing_requirements: command.requirements }, onEvent, request.signal);
       } else {
         if (command.approvalId) {
           if (command.approvalDecision) await decideToolApproval(runId,command.approvalId,command.approvalDecision,request.signal);
@@ -313,7 +308,7 @@ export function useRunSession(options: SessionOptions) {
         catch { /* Keep the restored input/history and original command error. */ }
         if (!request.isCurrent()) return;
       }
-      workspace.setError(error instanceof Error ? error.message : `Unexpected ${command.kind === "submitting" ? "chat" : command.kind === "continuing" ? "continue" : "resume"} error`);
+      workspace.setError(error instanceof Error ? error.message : `Unexpected ${command.kind === "submitting" ? "chat" : "resume"} error`);
       if (accepted && runRef.current?.id) {
         try {
           const snapshot = await getRunProjection(runRef.current.id, request.signal);
@@ -357,14 +352,9 @@ export function useRunSession(options: SessionOptions) {
 
   return {
     runState, setRunState, trace, activity, reasoning, partialOutputs, toolProgress, restoreOutputs, isCancelingRun, clearRun, detach, cancel, clarification, toolApprovals,
-    isStreaming: activity !== "idle", isContinuingRun: activity === "continuing", isResumingRun: activity === "resuming",
+    isStreaming: activity !== "idle", isResumingRun: activity === "resuming",
     submit: (content: string, settings: SubmissionSettings) =>
       content.trim() ? execute({ kind: "submitting", content: content.trim(), ...settings }) : Promise.resolve(),
-    continuePlan: (plan?: string, requirements?: AgentRoutingRequirements) => {
-      const current = latest.current.trace;
-      const approved = (plan ?? current.planDraft).trim();
-      return approved ? execute({ kind: "continuing", plan: approved, requirements: requirements ?? current.routingRequirements }) : Promise.resolve();
-    },
     resumeClarification:(questionId:string,answer?:ClarificationAnswerRequest)=>execute({kind:"resuming",questionId,answer}),
     resumeToolApproval:(approvalId:string,approvalDecision?:ToolApprovalDecision)=>execute({kind:"resuming",approvalId,approvalDecision})
   };

@@ -38,7 +38,7 @@ These are implementation and operating contracts, not a required reading list.
 <details>
 <summary>Runtime, context, and recovery</summary>
 
-- [Agent profiles](runtime/agent-profiles.md), [selection](runtime/agent-selection.md), [model routes](runtime/model-routing.md), [provider reasoning](runtime/provider-reasoning.md)
+- [Agent profiles](runtime/agent-profiles.md), [model routes](runtime/model-routing.md), [provider reasoning](runtime/provider-reasoning.md)
 - [Run Budget / Usage Ledger](runtime/run-budget.md), [read-only planning](runtime/read-only-planning.md)
 - [Headless Run CLI](runtime/headless-run-client.md)
 - [Memory](context/memory-management.md), [request reconstruction / Capture](context/model-request-reconstruction.md)

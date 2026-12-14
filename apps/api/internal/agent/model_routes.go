@@ -207,14 +207,10 @@ func modelRequirements(request turnpkg.Request, snapshot *domain.RuntimeSnapshot
 		estimated += contextassembly.EstimateTokens(chunk.Chunk.Content)
 	}
 	toolCalling := request.Catalog != nil && len(request.Catalog.EnabledNames()) > 0
-	structuredOutput := purpose == "router" || purpose == "decide"
+	structuredOutput := purpose == "decide"
 	streaming := request.ModelMode != turnpkg.ModelModeText
-	if snapshot.Mode == ChatModeMultiAgent {
-		structuredOutput = structuredOutput || NormalizeRouterMode(snapshot.RouterMode) == RouterModeAuto
-		streaming = true
-	}
 	if toolCalling {
-		estimated += toolloop.InitialSchemaTokens(request.Catalog, effectiveToolSchema(request.Role, snapshot))
+		estimated += toolloop.InitialSchemaTokens(request.Catalog, effectiveToolSchema(snapshot))
 	}
 	maxInput := snapshot.ContextAssembly.ContextWindowTokens - snapshot.ContextAssembly.OutputReserveTokens - snapshot.ContextAssembly.SafetyMarginTokens
 	if maxInput > 0 && estimated > maxInput {
@@ -227,9 +223,8 @@ func modelRequirements(request turnpkg.Request, snapshot *domain.RuntimeSnapshot
 	}
 }
 
-func effectiveToolSchema(role string, snapshot *domain.RuntimeSnapshot) domain.ToolSchemaConfig {
-	// Planner stages keep all ready schemas visible in every Run mode.
-	if role == "planner" || snapshot.ToolSchema == nil {
+func effectiveToolSchema(snapshot *domain.RuntimeSnapshot) domain.ToolSchemaConfig {
+	if snapshot.ToolSchema == nil {
 		return domain.ToolSchemaConfig{Mode: "eager"}
 	}
 	return *snapshot.ToolSchema

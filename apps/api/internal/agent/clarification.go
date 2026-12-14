@@ -11,7 +11,6 @@ import (
 	"agentflow-platform/apps/api/internal/checkpoint"
 	"agentflow-platform/apps/api/internal/clarification"
 	"agentflow-platform/apps/api/internal/domain"
-	"agentflow-platform/apps/api/internal/tool"
 )
 
 type clarificationCheckpoint struct {
@@ -41,7 +40,7 @@ func decodeContinuation(data json.RawMessage) (*toolloop.Continuation, error) {
 }
 
 func (r *Runtime) clarificationBoundary(request turn.Request) func(context.Context, []domain.ClarificationQuestion, toolloop.Continuation) error {
-	if r.clarifications == nil || request.Context.Isolated || request.Role != "" && request.Role != "act" && request.Role != "planner" {
+	if r.clarifications == nil || request.Role != "" && request.Role != "act" {
 		return nil
 	}
 	return func(ctx context.Context, questions []domain.ClarificationQuestion, c toolloop.Continuation) error {
@@ -92,12 +91,4 @@ func (r *Runtime) taskWithClarifications(runID, task string) (string, error) {
 		return "", err
 	}
 	return clarification.AddAnswers(task, items)
-}
-
-func (r *Runtime) clarificationCatalog(catalog *tool.Catalog) (*tool.Catalog, error) {
-	binding, ok := catalog.ResolveReady(clarification.ToolName)
-	if !ok {
-		return tool.NewCatalog()
-	}
-	return tool.NewCatalogWithPolicy(catalog.SecurityPolicy(), binding)
 }

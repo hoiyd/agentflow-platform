@@ -6,15 +6,14 @@ test.afterEach(async({request})=>{
  if(createdAgent){const response=await request.delete(`${api}/api/agents/${createdAgent.id}`,{headers:{"X-Workspace-ID":createdAgent.workspace}});expect(response.ok()).toBe(true);createdAgent=undefined;}
 });
 
-for(const mode of ["Single agent","Multi-agent","Bounded loop"]){
+for(const mode of ["Single agent","Bounded loop"]){
  test(`durable clarification: ${mode}`,async({page,request})=>{
   const errors:string[]=[];page.on("pageerror",error=>errors.push(error.message));
   await page.goto("/workspace");await expect(page.getByText("API connected",{exact:true})).toBeVisible();
   await page.getByRole("button",{name:"New conversation",exact:true}).click();
   await page.getByRole("button",{name:"Direct Single agent",exact:true}).click();
   const workspace=await defaultWorkspaceID(page);
-  const capability=`clarification${mode.replace(/[^a-z]/gi,"").toLowerCase()}`;
-  const agent=await createWorkspaceChatAgent(page,workspace,`Clarification ${mode}`,{system_prompt:"Prepare audience-specific reports. Ask necessary questions.",routing_hints:{capabilities:["report",capability],task_examples:["clarification-gate: prepare a report, audience unspecified"],exclusions:[]}});
+  const agent=await createWorkspaceChatAgent(page,workspace,`Clarification ${mode}`,{system_prompt:"Prepare audience-specific reports. Ask necessary questions."});
   createdAgent={id:agent.id,workspace};
   await page.getByRole("region",{name:"Chat mode",exact:true}).getByRole("button",{name:new RegExp(mode)}).click();
   await page.getByPlaceholder("Ask AgentFlow anything...").fill("clarification-gate: prepare a report, audience unspecified");
@@ -23,13 +22,12 @@ for(const mode of ["Single agent","Multi-agent","Bounded loop"]){
   await expect(panel.getByText("Who is the audience?",{exact:true})).toBeVisible();
   await expect(page.getByRole("button",{name:"Submit & Continue",exact:true})).toHaveCount(0);
   await test.info().attach("clarification-paused.png",{body:await page.screenshot(),contentType:"image/png"});
-  if(mode==="Multi-agent")await expect(page.getByRole("button",{name:"Approve & Continue"})).toHaveCount(0);
   const runId=(await page.getByRole("link",{name:"View trace"}).getAttribute("href"))!.split("/").at(-1)!;
   const read=async(path:string)=>{const response=await request.get(`${api}${path}`,{headers:{"X-Workspace-ID":workspace}});expect(response.ok()).toBe(true);return response.json();};
   const initial=await read(`/api/runs/${runId}`);
   const initialReplay=await read(`/api/runs/${runId}/replay`);
   const hydrationChecks:string[]=[];
-  if(mode==="Multi-agent"){
+  if(mode==="Bounded loop"){
    const posts:string[]=[];
    page.on("request",req=>{if(req.method()==="POST"&&req.url().includes(`/api/runs/${runId}/`))posts.push(req.url());});
    let release!:()=>void;
@@ -46,8 +44,6 @@ for(const mode of ["Single agent","Multi-agent","Bounded loop"]){
    });
    await page.reload();
    await expect.poll(()=>reads).toBeGreaterThan(0);
-   await expect(page.getByRole("button",{name:"Approve & Continue"})).toHaveCount(0);
-   await expect(page.getByRole("region",{name:"Review generated plan"})).toHaveCount(0);
    await expect(panel).toHaveCount(0);
    expect(posts).toEqual([]);
    await test.info().attach("recovery-hydration-loading.png",{body:await page.screenshot(),contentType:"image/png"});
@@ -57,8 +53,6 @@ for(const mode of ["Single agent","Multi-agent","Bounded loop"]){
    await page.route(clarificationURL,async route=>{await route.abort("failed");});
    await page.reload();
    await expect(page.locator(".chat-workspace").getByRole("alert")).toBeVisible();
-   await expect(page.getByRole("button",{name:"Approve & Continue"})).toHaveCount(0);
-   await expect(page.getByRole("region",{name:"Review generated plan"})).toHaveCount(0);
    expect(posts).toEqual([]);
    const persisted=await read(`/api/runs/${runId}/clarifications`);
    expect(persisted[0].status).toBe("pending");
@@ -79,11 +73,6 @@ for(const mode of ["Single agent","Multi-agent","Bounded loop"]){
   await panel.getByRole("radio",{name:"Engineers",exact:true}).check();
   await panel.getByLabel("Your answer",{exact:true}).fill("Engineering leads");
   await panel.getByRole("button",{name:"Answer and continue",exact:true}).click();
-  if(mode==="Multi-agent"){
-   await page.getByText("Routing requirements",{exact:true}).click();
-   await page.getByRole("textbox",{name:"Preferred capabilities",exact:true}).fill(capability);
-   await page.getByRole("button",{name:"Approve & Continue",exact:true}).click();
-  }
   await expect.poll(async()=> (await read(`/api/runs/${runId}`)).status).toBe("completed");
   await expect(page.locator(".message.assistant").last()).toContainText("Engineering leads");
   const questions=await read(`/api/runs/${runId}/clarifications`);

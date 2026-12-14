@@ -1,8 +1,8 @@
 # Verification
 
 An optional **Completion Contract** treats generated output as a candidate until
-configured checks pass. It is frozen when the Run starts and applies to Single,
-Multi and Loop through the same completion path. Ordinary Chat remains
+configured checks pass. It is frozen when the Run starts and applies to Single
+and Loop through the same completion path. Ordinary Chat remains
 `verification_status=not_required`.
 
 ```mermaid
@@ -47,7 +47,7 @@ Environment allowlists configure execution, not opt-in. The workbench exposes
 the contract under **Verification**; disabling it omits the field.
 
 - Contracted Runs start `pending`; intermediate human waits do not claim completion.
-- Continue/Resume inherit the frozen contract and cannot replace or weaken it.
+- Resume inherits the frozen contract and cannot replace or weaken it.
 - `POST /api/runs/{id}/verify` uses another bounded attempt on the persisted
   candidate; ordinary uncontracted Runs return `409`.
 - Terminal SSE reports verification status separately from Run status.
@@ -198,7 +198,7 @@ and Knowledge aliases are separate source protocols.
 
 [Execution boundaries](../operations/execution-boundaries.md) owns executable,
 destination and response-limit rules. Host `command` verification is retired in
-all auth modes. New contracts return `400`; Resume/Continue/Reverify of a Run
+all auth modes. New contracts return `400`; Resume/Reverify of a Run
 containing it return `409` before execution or record mutation, even when optional
 or combined with `any_may_pass`. Historical contracts, Evidence and Artifacts stay
 readable. There is no automatic replacement by the sandbox Tool.

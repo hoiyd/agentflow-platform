@@ -48,7 +48,7 @@ and actual selected, successful read pages can resolve citations. Search-only,
 unknown, spilled and Context-compacted markers remain invalid.
 
 The current Turn consumes paired Tool observations through the existing Tool
-result limit. Later stages in Multi/Loop may select prior-stage pages through
+result limit. Later stages in Loop may select prior-stage pages through
 the existing Knowledge token budget, wrapped as untrusted JSON data. The Manifest
 uses the Tool Call ID as the page reference while citation metadata retains the
 original Chunk ID. Excluded pages grant neither citations nor Tool authority.

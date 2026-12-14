@@ -263,7 +263,6 @@ func buildApplication(cfg config.Config, options applicationOptions) (*Applicati
 		EmbeddingClient: embeddingClient,
 		ModelRoutes:     modelRoutes,
 		Tools:           toolManager,
-		RouterMode:      cfg.RouterMode,
 		ContextAssembly: contextAssemblyConfig(cfg),
 		Autonomous: agent.AutonomousLimits{
 			MaxIterations:  cfg.AutonomousMaxIterations,

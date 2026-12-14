@@ -21,16 +21,15 @@ import (
 
 // Resume must use the frozen schema and reuse completed side-effect stages.
 // A capability boolean without a wire format must reject before any HTTP call.
-func TestStructuredOutputResumeAndUnsupportedRoute(t *testing.T) {
+func TestStructuredOutputFrozenSchemaAndUnsupportedRoute(t *testing.T) {
 	for _, scenario := range []struct {
 		mode         string
 		supported    bool
-		autonomous   bool
 		refusal      bool
 		smallContext bool
-	}{{"strict", false, false, false, false}, {"strict", true, false, false, false}, {"local", false, false, false, false}, {"strict", true, true, false, false}, {"strict", true, true, true, false}, {"strict", true, false, false, true}} {
+	}{{"strict", false, false, false}, {"strict", true, false, false}, {"local", false, false, false}, {"strict", true, true, false}, {"strict", true, false, true}} {
 		supported := scenario.supported
-		t.Run(fmt.Sprintf("%s/supported=%t/loop=%t/refusal=%t", scenario.mode, supported, scenario.autonomous, scenario.refusal), func(t *testing.T) {
+		t.Run(fmt.Sprintf("%s/supported=%t/refusal=%t", scenario.mode, supported, scenario.refusal), func(t *testing.T) {
 			var requests atomic.Int32
 			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 				requests.Add(1)
@@ -80,7 +79,7 @@ func TestStructuredOutputResumeAndUnsupportedRoute(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			runtime := newRuntimeForTest(RuntimeOptions{Store: storage, ModelRoutes: catalog, RouterMode: RouterModeQuery}, client)
+			runtime := newRuntimeForTest(RuntimeOptions{Store: storage, ModelRoutes: catalog}, client)
 			contract, err := verification.NewRegistry(verification.Options{}).FreezeContract(&domain.CompletionContract{Output: &domain.StructuredOutputConfig{Mode: scenario.mode, VerifierID: "report"}, Verifiers: []domain.VerifierSpec{{ID: "report", Type: domain.VerifierJSONSchema, Required: true, Config: map[string]any{"schema": map[string]any{"type": "object", "properties": map[string]any{"summary": map[string]any{"type": "string"}}, "required": []any{"summary"}, "additionalProperties": false}}}}})
 			if err != nil {
 				t.Fatal(err)
@@ -96,47 +95,19 @@ func TestStructuredOutputResumeAndUnsupportedRoute(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			if scenario.autonomous {
-				prepared, err := runtime.PrepareAutonomousRunWithContract(context.Background(), "agent_planner", conversation.ID, contract)
-				if err != nil {
-					t.Fatal(err)
-				}
-				events := make(chan domain.RunEvent, 64)
-				err = runtime.emitAutonomousFinal(context.Background(), events, prepared, 0, "done", "candidate from completed Act")
-				if scenario.refusal {
-					if info := failure.Describe(err); info.Code != "content_policy" {
-						t.Fatalf("final refusal lost: %+v %v", info, err)
-					}
-					return
-				}
-				if err != nil || requests.Load() != 1 {
-					t.Fatalf("final generation: %v calls=%d", err, requests.Load())
-				}
-				steps, err := storage.ListCollaborationSteps(prepared.Run.ID)
-				if err != nil || len(steps) != 1 || steps[0].Role != "final" || steps[0].Output != `{"summary":"ok"}` {
-					t.Fatalf("final stage not durable: %+v %v", steps, err)
-				}
-				return
-			}
-			prepared, err := runtime.PrepareCollaborationRunWithContract(context.Background(), "agent_planner", conversation.ID, contract)
+			prepared, err := runtime.PrepareAutonomousRunWithContract(context.Background(), "agent_planner", conversation.ID, contract)
 			if err != nil {
 				t.Fatal(err)
 			}
-			for _, role := range []string{"planner", "router", "worker", "reviewer"} {
-				id := "agent_planner"
-				if role == "reviewer" {
-					id = ""
-				}
-				createCompletedStage(t, runtime, prepared.Run, role, id, "authorized material", "durable result")
-			}
-			if _, err := storage.UpdateRunStatus(prepared.Run.ID, domain.RunFailedRecoverable, "process stopped before finalization"); err != nil {
-				t.Fatal(err)
-			}
 			contract.Verifiers[0].Config["schema"] = map[string]any{"type": "object", "properties": map[string]any{"CHANGED": map[string]any{"type": "string"}}}
-			events, errs := runtime.ResumeRecoverableCollaboration(context.Background(), prepared.Run.ID)
-			for range events {
+			events := make(chan domain.RunEvent, 64)
+			err = runtime.emitAutonomousFinal(context.Background(), events, prepared, 0, "done", "candidate from completed Act")
+			if scenario.refusal {
+				if info := failure.Describe(err); info.Code != "content_policy" {
+					t.Fatalf("final refusal lost: %+v %v", info, err)
+				}
+				return
 			}
-			err = <-errs
 			if (!supported || scenario.smallContext) && scenario.mode == "strict" {
 				if failure.Describe(err).Code != "model_route_unavailable" || requests.Load() != 0 {
 					t.Fatalf("unsupported route called provider: %v calls=%d", err, requests.Load())
@@ -144,14 +115,11 @@ func TestStructuredOutputResumeAndUnsupportedRoute(t *testing.T) {
 				return
 			}
 			if err != nil || requests.Load() != 1 {
-				t.Fatalf("resume: %v calls=%d", err, requests.Load())
+				t.Fatalf("final generation: %v calls=%d", err, requests.Load())
 			}
 			steps, err := storage.ListCollaborationSteps(prepared.Run.ID)
-			if err != nil {
-				t.Fatal(err)
-			}
-			if len(steps) != 5 || steps[4].Output != `{"summary":"ok"}` {
-				t.Fatalf("resume reran a committed stage or lost result: %+v", steps)
+			if err != nil || len(steps) != 1 || steps[0].Role != "final" || steps[0].Output != `{"summary":"ok"}` {
+				t.Fatalf("final stage not durable: %+v %v", steps, err)
 			}
 		})
 	}

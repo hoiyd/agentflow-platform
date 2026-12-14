@@ -16,15 +16,14 @@ test("Web fetch: owned configuration, scoped rejection, all modes and Replay rel
   await expect(card.getByRole("checkbox")).toBeEnabled();
   const unrelatedAgent = await createWorkspaceChatAgent(page, workspace, "Unrelated Agent without web access");
   const agent = await createWorkspaceChatAgent(page, workspace, "Web source boundary verifier", {
-    tools: ["web_fetch"],
-    routing_hints: { capabilities: ["web-fetch-boundary"], task_examples: ["Verify public source references"], exclusions: [] }
+    tools: ["web_fetch"]
   });
   await page.getByRole("button", { name: "Configure", exact: true }).click();
   await expect(page.getByRole("dialog").getByRole("checkbox", { name: "web_fetch", exact: true })).toBeChecked();
   await page.getByRole("button", { name: "Cancel edit agent config", exact: true }).click();
   const runs = [];
   try {
-    for (const mode of ["Single agent", "Multi-agent", "Bounded loop"]) {
+    for (const mode of ["Single agent", "Bounded loop"]) {
       await page.getByRole("button", { name: "New conversation", exact: true }).click();
       await expect(page.getByRole("link", { name: "View trace", exact: true })).toHaveCount(0);
       // Replay navigation remounts Chat; select this fixture before hiding the selector in staged modes.
@@ -37,11 +36,6 @@ test("Web fetch: owned configuration, scoped rejection, all modes and Replay rel
       const submitted = page.waitForRequest(request => request.url() === `${api}/api/chat` && request.method() === "POST");
       await page.getByRole("button", { name: "Send message", exact: true }).click();
       expect((await submitted).postDataJSON().agent_id, `${mode}: selected Agent`).toBe(agent.id);
-      if (mode === "Multi-agent") {
-        await page.getByText("Routing requirements", { exact: true }).click();
-        await page.getByRole("textbox", { name: "Preferred capabilities", exact: true }).fill("web-fetch-boundary");
-        await page.getByRole("button", { name: "Approve & Continue", exact: true }).click();
-      }
       await expect(page.getByLabel("Task status: completed", { exact: true })).toBeVisible();
       await expect(page.locator(".message.assistant").last()).toContainText("Web fetch boundary confirmed");
       const link = page.getByRole("link", { name: "View trace", exact: true });
@@ -51,7 +45,7 @@ test("Web fetch: owned configuration, scoped rejection, all modes and Replay rel
       const replay = await response.json();
       expect(replay.run.status).toBe("completed");
       expect(replay.run.agent_id, `${mode}: executed Agent`).toBe(agent.id);
-      expect(replay.runtime_snapshot.mode).toBe(mode === "Single agent" ? "single" : mode === "Multi-agent" ? "multi_agent" : "autonomous");
+      expect(replay.runtime_snapshot.mode).toBe(mode === "Single agent" ? "single" : "autonomous");
       expect(replay.runtime_snapshot.tools.some((item: { name: string }) => item.name === "web_fetch")).toBe(true);
       const failures = replay.run_events.filter((event: { type: string; payload: { tool_name?: string } }) => event.type === "tool.failed" && event.payload.tool_name === "web_fetch");
       expect(failures).toHaveLength(1);

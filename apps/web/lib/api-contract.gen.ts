@@ -751,6 +751,10 @@ export interface paths {
         };
         get?: never;
         put?: never;
+        /**
+         * @deprecated
+         * @description Retired plan approval. Existing Runs are not modified.
+         */
         post: operations["continueRun"];
         delete?: never;
         options?: never;
@@ -1782,7 +1786,7 @@ export interface components {
             /** @enum {string} */
             kind: "steer" | "follow_up";
             content: string;
-            mode: components["schemas"]["ChatMode"];
+            mode: components["schemas"]["RecordedMode"];
             agent_id: string;
             /** @enum {string} */
             status: "queued" | "applied" | "withdrawn" | "expired";
@@ -1854,7 +1858,12 @@ export interface components {
             status: "ok";
         };
         /** @enum {string} */
-        ChatMode: "single" | "multi_agent" | "autonomous";
+        ChatMode: "single" | "autonomous";
+        /**
+         * @description Historical records may contain the retired multi_agent mode.
+         * @enum {string}
+         */
+        RecordedMode: "single" | "multi_agent" | "autonomous";
         /** @enum {string} */
         RunStatus: "queued" | "running" | "waiting_for_user" | "completed" | "failed" | "failed_recoverable" | "canceling" | "canceled";
         /** @enum {string} */
@@ -1979,10 +1988,6 @@ export interface components {
             config_revision: string;
             entries: components["schemas"]["ProjectGuidanceEntry"][];
         };
-        ContinueRunRequest: {
-            plan: string;
-            routing_requirements?: components["schemas"]["AgentRoutingRequirements"];
-        };
         PlanOrigin: {
             run_id: string;
             hash: string;
@@ -2003,13 +2008,6 @@ export interface components {
             /** Format: date-time */
             expires_at: string;
             hash: string;
-        };
-        AgentRoutingRequirements: {
-            required_tools?: string[];
-            prohibited_tools?: string[];
-            require_memory?: boolean;
-            require_retrieval?: boolean;
-            preferred_capabilities?: string[];
         };
         ClarificationQuestion: {
             id: string;
@@ -2156,7 +2154,6 @@ export interface components {
             name?: string;
             description?: string;
             system_prompt?: string;
-            routing_hints?: components["schemas"]["AgentRoutingHints"];
             tools?: string[];
             skills?: string[];
             skill_policies?: components["schemas"]["SkillPolicies"];
@@ -2244,7 +2241,7 @@ export interface components {
         };
         Run: {
             /** @description Frozen execution mode derived from RuntimeSnapshot, independent of Stage availability. Omitted only for records without this metadata. */
-            readonly mode?: components["schemas"]["ChatMode"];
+            readonly mode?: components["schemas"]["RecordedMode"];
             knowledge_scope?: components["schemas"]["KnowledgeScope"];
             /** @description Derived from the frozen Snapshot; omission means ordinary execution. */
             readonly execution_constraint?: string;
@@ -4505,25 +4502,10 @@ export interface operations {
             };
             cookie?: never;
         };
-        requestBody: {
-            content: {
-                "application/json": components["schemas"]["ContinueRunRequest"];
-            };
-        };
+        requestBody?: never;
         responses: {
-            /** @description Server-sent stream of ChatStreamEvent values. */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "text/event-stream": string;
-                };
-            };
-            400: components["responses"]["BadRequest"];
             404: components["responses"]["NotFound"];
-            429: components["responses"]["TooManyRequests"];
-            500: components["responses"]["InternalError"];
+            409: components["responses"]["Conflict"];
         };
     };
     resumeRun: {
@@ -5087,7 +5069,7 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
-            /** @description Multi-Agent or Autonomous stages for the Run. */
+            /** @description Persisted Run stages, including historical traces. */
             200: {
                 headers: {
                     [name: string]: unknown;

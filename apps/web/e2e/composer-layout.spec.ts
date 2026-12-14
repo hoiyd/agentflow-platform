@@ -2,11 +2,11 @@ import { expect, test } from "@playwright/test";
 
 // Regression risks: touching controls, vertically stretched labels, and a
 // max-width toolbar anchored to the left of the centered composer.
-test("Multi-agent and Bounded loop keep Run settings spaced and aligned", async ({ page }, info) => {
+test("Bounded loop keeps Run settings spaced and aligned", async ({ page }, info) => {
   await page.goto("/workspace");
   await expect(page.getByText("API connected", { exact: true })).toBeVisible();
   const geometry = [];
-  for (const mode of ["Multi-agent", "Bounded loop"]) {
+  for (const mode of ["Bounded loop"]) {
     await page.getByRole("region", { name: "Chat mode", exact: true })
       .getByRole("button", { name: new RegExp(mode) }).click();
     const toolbar = page.locator(".composer-run-options");

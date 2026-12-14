@@ -3,9 +3,9 @@
 This page explains operational semantics and contract coverage. Defined
 request/response DTOs are owned by [OpenAPI](../../api/openapi.yaml), not repeated here.
 See [contract generation](../architecture/api-contract.md) before changing them.
-Chat/Continue/Resume use SSE; inspection and resource endpoints use JSON.
+Chat/Resume use SSE; inspection and resource endpoints use JSON.
 [Structured clarification](../runtime/structured-clarification.md) saves bound answers
-before same-Run Resume; it is separate from plan approval and the durable input inbox.
+before same-Run Resume; it is separate from the durable input inbox.
 
 ## Access and Workspace Scope
 
@@ -56,7 +56,7 @@ Route presence alone does not prove full behavioral or nested-schema coverage.
   version returns 409/`task_state_version_conflict` without mutation. Revisions
   are immutable, ordered by version, and include patch, resulting snapshot,
   actor/Run metadata, and commit time. See [Task State](../runtime/task-state.md).
-- Agent create/update supports prompt, routing hints, Tool allowlist,
+- Agent create/update supports prompt, Tool allowlist,
   Memory/RAG switches, and Skill names. PATCH changes only supplied fields.
   Installed-but-disabled Tool names are valid allowlist entries; they do not
   become executable automatically. DELETE archives custom Agents, not built-ins.
@@ -71,27 +71,25 @@ Route presence alone does not prove full behavioral or nested-schema coverage.
 
 | Operation | Semantics |
 | --- | --- |
-| Chat | Creates a Run with frozen effective Agent(s), routes, Tools, context, and budget. Mode is `single`, `multi_agent`, or `autonomous`. |
-| Continue | Approves/edits a Multi plan; optional routing requirements restrict frozen candidates without granting authority. |
+| Chat | Creates a Run with a frozen Agent, routes, Tools, context and budget. Mode is `single` or `autonomous`. |
 | Resume | Continues the same Run from a recovery checkpoint or bound Clarification using its Snapshot. Stale/non-recoverable requests, unbound legacy waits or unresolved Tool Effects return 409. |
 | Cancel | Explicit backend cancellation; browser disconnect alone does not cancel an admitted Run. |
 | Verify | Retries the frozen contract against the latest persisted candidate within its attempt cap; ordinary uncontracted Runs return 409. |
-| Collaboration steps | Persisted Stage records; each `CollaborationStep.id` is its event `stage_id`. Workers have no separate Child Run API. |
+| Collaboration steps | Persisted Stage records; each `CollaborationStep.id` is its event `stage_id`. |
 | Attention | Derived highest-priority operator item per actionable Run, with Evidence, existing Recovery Action, and `observation_sequence`; no second persisted status. |
 
 The initial non-null `completion_contract` is the only Verification opt-in.
 Mode and `VERIFICATION_*` settings do not enable it. Ordinary Runs remain
-`not_required`; contracted Runs inherit the frozen policy on Continue/Resume.
+`not_required`; contracted Runs inherit the frozen policy on Resume.
 Terminal `done` reports Run `status` and `verification_status` separately.
 The seven built-ins and normalized `verifiers[].config` shapes are documented in
 [Verification](../runtime/verification.md), not development test results.
 
-Router errors distinguish conflicting requirements
-(`agent_route_requirements_invalid`), no eligible frozen candidate
-(`agent_route_no_eligible_candidate`), and candidates below the suitability
-gate (`agent_route_no_suitable_candidate`). They do not start a Worker;
-`agent.selection.decided` preserves the decision. See
-[Agent selection](../runtime/agent-selection.md).
+**Retired mode:** New `multi_agent` Chat requests return 400 before any write.
+Historical Runs preserve their mode, stages, selection events and snapshots.
+Resume (including bound clarification and Tool approval) and the retired
+`POST /api/runs/{id}/continue` return 409 for these Runs.
+Start a new Run explicitly. Cancellation and Tool effect reconciliation remain available.
 
 ## Usage and Replay
 

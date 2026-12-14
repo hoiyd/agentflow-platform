@@ -80,7 +80,7 @@ func TestSkillSnapshotPreservesMethodsWithoutExpandingTools(t *testing.T) {
 	if err := validateRuntimeSnapshot(cloned); err == nil {
 		t.Fatal("Resume accepted changed Skill content")
 	}
-	plain, err := runtime.captureRuntimeSnapshot(ChatModeSingle, domain.Agent{ID: "plain"}, nil)
+	plain, err := runtime.captureRuntimeSnapshot(ChatModeSingle, domain.Agent{ID: "plain"})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -173,17 +173,16 @@ func testSkillResumeAfterDirectoryRemoved(t *testing.T, activation string) {
 		t.Fatal(err)
 	}
 	client := openai.NewClientWithTimeoutAndEmbeddingModel("fixture-not-a-secret", server.URL, server.URL, "resume-fixture", "embedding-fixture", 2, time.Second)
-	runtime := newRuntimeForTest(RuntimeOptions{Store: storage, Skills: catalog, RouterMode: RouterModeQuery}, client)
+	runtime := newRuntimeForTest(RuntimeOptions{Store: storage, Skills: catalog}, client)
 	conversation, err := storage.CreateConversation("skill recovery")
 	if err != nil {
 		t.Fatal(err)
 	}
-	prepared, err := runtime.PrepareCollaborationRunWithContract(t.Context(), agent.ID, conversation.ID, nil)
+	prepared, err := runtime.PrepareAutonomousRunWithContract(t.Context(), agent.ID, conversation.ID, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
-	createCompletedStage(t, runtime, prepared.Run, "planner", agent.ID, "Inspect facts", "Plan")
-	createCompletedStage(t, runtime, prepared.Run, "router", agent.ID, "Route", agent.ID)
+	createCompletedStage(t, runtime, prepared.Run, "plan", agent.ID, "Inspect facts", "Plan")
 	frozen, err := runtime.restoreRuntime(prepared.Run)
 	if err != nil {
 		t.Fatal(err)
@@ -217,8 +216,8 @@ func testSkillResumeAfterDirectoryRemoved(t *testing.T, activation string) {
 	if _, err := storage.UpdateAgent(agent); err != nil {
 		t.Fatal(err)
 	}
-	restarted := newRuntimeForTest(RuntimeOptions{Store: storage, RouterMode: RouterModeQuery}, client)
-	events, errs := restarted.ResumeRecoverableCollaboration(t.Context(), prepared.Run.ID)
+	restarted := newRuntimeForTest(RuntimeOptions{Store: storage}, client)
+	events, errs := restarted.ResumeRecoverableAutonomous(t.Context(), prepared.Run.ID, "")
 	for range events {
 	}
 	if err := <-errs; err != nil {
@@ -233,11 +232,11 @@ func testSkillResumeAfterDirectoryRemoved(t *testing.T, activation string) {
 	}
 	completed := false
 	for _, step := range steps {
-		if step.Role == "worker" && step.Status == domain.CollaborationStepCompleted {
+		if step.Role == "act" && step.Status == domain.CollaborationStepCompleted {
 			completed = true
 		}
 	}
 	if !completed {
-		t.Fatal("frozen Skill Worker did not recover")
+		t.Fatal("frozen Skill Act did not recover")
 	}
 }

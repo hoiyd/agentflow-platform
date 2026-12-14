@@ -14,7 +14,6 @@ import (
 
 	"agentflow-platform/apps/api/internal/evaluation/contexteval"
 	"agentflow-platform/apps/api/internal/evaluation/rageval"
-	"agentflow-platform/apps/api/internal/evaluation/routeeval"
 	"agentflow-platform/apps/api/internal/evaluation/tooleval"
 )
 
@@ -94,7 +93,12 @@ func TestLiveBenchmarkProducesTraceableEvidencePack(t *testing.T) {
 			_, _ = w.Write([]byte(`{"data":[{"embedding":[1,0]}],"model":"fixture-embedding"}`))
 			return
 		}
-		_, _ = w.Write([]byte(`{"choices":[{"message":{"role":"assistant","content":"{}"}}],"usage":{"prompt_tokens":10,"completion_tokens":2,"total_tokens":12},"model":"fixture-chat"}`))
+		w.Header().Set("Content-Type", "text/event-stream")
+		_, _ = w.Write([]byte(`data: {"choices":[{"delta":{"role":"assistant","content":"{}"},"finish_reason":"stop"}],"usage":{"prompt_tokens":10,"completion_tokens":2,"total_tokens":12},"model":"fixture-chat"}
+
+data: [DONE]
+
+`))
 	}))
 	defer server.Close()
 
@@ -106,8 +110,7 @@ func TestLiveBenchmarkProducesTraceableEvidencePack(t *testing.T) {
 	outputDir := filepath.Join(t.TempDir(), "live-benchmark")
 	args := []string{"benchmark", "--live", "--model", "fixture-chat", "--base-url", server.URL,
 		"--embedding-model", "fixture-embedding", "--embedding-base-url", server.URL, "--embedding-dimensions", "2",
-		"--trials", "3", "--tool-max-model-calls", "30", "--tool-max-total-tokens", "100000",
-		"--route-max-model-calls", "1", "--route-max-total-tokens", "100000",
+		"--trials", "3", "--tool-max-model-calls", "20", "--tool-max-total-tokens", "100000",
 		"--max-embedding-calls", "100", "--max-embedding-input-tokens", "1000000",
 		"--output-dir", outputDir, "--enforce"}
 	var out, stderr bytes.Buffer
@@ -118,13 +121,13 @@ func TestLiveBenchmarkProducesTraceableEvidencePack(t *testing.T) {
 	if err := json.Unmarshal(out.Bytes(), &manifest); err != nil {
 		t.Fatal(err)
 	}
-	if manifest.SchemaVersion != liveBenchmarkSchemaVersion || manifest.Evidence.BenchmarkTasks != 12 || len(manifest.Artifacts) != 4 || !manifest.Gate.Passed {
+	if manifest.SchemaVersion != liveBenchmarkSchemaVersion || manifest.Evidence.BenchmarkTasks != 12 || len(manifest.Artifacts) != 2 || !manifest.Gate.Passed {
 		t.Fatalf("incomplete evidence manifest: %#v", manifest)
 	}
 	if manifest.Evidence.ToolContextComparison.Pairs != 9 || !manifest.Evidence.NoGainOrRegressionObserved || manifest.Evidence.ObservedFailedOrSkipped == 0 {
 		t.Fatalf("failure/no-gain evidence was lost: %#v", manifest.Evidence)
 	}
-	for _, name := range []string{"benchmark-suite.v1.json", "rag-semantic.json", "tool-context-vs-tools.json", "route-query-match.json", "route-llm-ranking.json", "manifest.json"} {
+	for _, name := range []string{"benchmark-suite.v1.json", "rag-semantic.json", "tool-context-vs-tools.json", "manifest.json"} {
 		content, err := os.ReadFile(filepath.Join(outputDir, name))
 		if err != nil {
 			t.Fatalf("missing %s: %v", name, err)
@@ -135,25 +138,6 @@ func TestLiveBenchmarkProducesTraceableEvidencePack(t *testing.T) {
 	}
 	if strings.Contains(out.String(), "fixture-key") {
 		t.Fatal("credential leaked into benchmark manifest")
-	}
-}
-
-func TestRouteCLIProducesOfflineReportAndRejectsUnauthorizedLiveRun(t *testing.T) {
-	dataset := filepath.Join("..", "..", "..", "..", "examples", "routing", "golden-dataset.v1.json")
-	var out, stderr bytes.Buffer
-	if code := run(context.Background(), []string{"route", "--dataset", dataset, "--enforce"}, &out, &stderr); code != 0 {
-		t.Fatalf("code=%d stderr=%s", code, stderr.String())
-	}
-	var report routeeval.Report
-	if err := json.Unmarshal(out.Bytes(), &report); err != nil || !report.Gate.Passed || report.Calibration == nil {
-		t.Fatalf("invalid route report: %v %#v", err, report)
-	}
-	if !strings.Contains(stderr.String(), "top1=") || !strings.Contains(stderr.String(), "fallback=n/a") {
-		t.Fatalf("route summary missing: %s", stderr.String())
-	}
-	t.Setenv("OPENAI_API_KEY", "")
-	if code := run(context.Background(), []string{"route", "--dataset", dataset, "--live", "--model", "fixture", "--max-model-calls", "1", "--max-total-tokens", "1000"}, &bytes.Buffer{}, &bytes.Buffer{}); code != 2 {
-		t.Fatal("live route evaluation accepted missing credentials")
 	}
 }
 

@@ -69,13 +69,11 @@ func TestWorkspaceRuntimeAuthorizationPostgres(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		for _, mode := range []string{ChatModeSingle, ChatModeMultiAgent, ChatModeAutonomous} {
+		for _, mode := range []string{ChatModeSingle, ChatModeAutonomous} {
 			var err error
 			switch mode {
 			case ChatModeSingle:
 				_, err = runtime.PrepareChatRunWithContract(t.Context(), agent.ID, foreign.ID, nil)
-			case ChatModeMultiAgent:
-				_, err = runtime.PrepareCollaborationRunWithContract(t.Context(), agent.ID, foreign.ID, nil)
 			case ChatModeAutonomous:
 				_, err = runtime.PrepareAutonomousRunWithContract(t.Context(), agent.ID, foreign.ID, nil)
 			}

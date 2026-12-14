@@ -1,7 +1,6 @@
 package agent
 
 import (
-	"agentflow-platform/apps/api/internal/clarification"
 	"agentflow-platform/apps/api/internal/contextassembly"
 	"agentflow-platform/apps/api/internal/domain"
 	"agentflow-platform/apps/api/internal/skill"
@@ -15,7 +14,7 @@ import (
 	"time"
 )
 
-func (r *Runtime) captureRuntimeSnapshot(mode string, agent domain.Agent, candidates []domain.Agent) (domain.RuntimeSnapshot, error) {
+func (r *Runtime) captureRuntimeSnapshot(mode string, agent domain.Agent) (domain.RuntimeSnapshot, error) {
 	catalog, err := r.currentCatalog(agent.WorkspaceID)
 	if err != nil {
 		return domain.RuntimeSnapshot{}, err
@@ -37,50 +36,20 @@ func (r *Runtime) captureRuntimeSnapshot(mode string, agent domain.Agent, candid
 		agent.Tools = r.withHarnessTools(agent.Tools)
 	}
 	skillSnapshots := []domain.SkillSnapshot{}
-	seenSkills := map[string]bool{}
-	freezeSkills := func(agent *domain.Agent) error {
-		if err := domain.ValidateSkillPolicies(agent.Skills, agent.SkillPolicies); err != nil {
-			return &tool.ExecutionError{Code: "skill_invocation_invalid", Message: err.Error()}
-		}
-		if len(agent.Skills) == 0 {
-			return nil
-		}
-		packages, err := r.freezeAgentSkills(*agent, catalog)
+	if err := domain.ValidateSkillPolicies(agent.Skills, agent.SkillPolicies); err != nil {
+		return domain.RuntimeSnapshot{}, &tool.ExecutionError{Code: "skill_invocation_invalid", Message: err.Error()}
+	}
+	if len(agent.Skills) > 0 {
+		skillSnapshots, err = r.freezeAgentSkills(agent, catalog)
 		if err != nil {
-			return err
-		}
-		for _, item := range packages {
-			if !seenSkills[item.Name] {
-				seenSkills[item.Name] = true
-				skillSnapshots = append(skillSnapshots, item)
-			}
+			return domain.RuntimeSnapshot{}, err
 		}
 		if toolCallingAvailable {
 			agent.Tools = append(agent.Tools, skill.LoadToolName, skill.ReadToolName)
 		}
-		return nil
-	}
-	if err := freezeSkills(&agent); err != nil {
-		return domain.RuntimeSnapshot{}, err
 	}
 	agent = availability.FilterAgent(agent, catalog)
-	candidateSnapshots := make([]domain.RuntimeAgentSnapshot, 0, len(candidates))
-	toolNames := append([]string(nil), agent.Tools...)
-	for _, candidate := range candidates {
-		candidate = domain.NormalizeAgentConfig(candidate)
-		if toolCallingAvailable {
-			candidate.Tools = r.withHarnessTools(candidate.Tools)
-			// Clarification is a parent boundary, never an isolated Worker capability.
-			candidate.Tools = slices.DeleteFunc(candidate.Tools, func(name string) bool { return name == clarification.ToolName })
-		}
-		if err := freezeSkills(&candidate); err != nil {
-			return domain.RuntimeSnapshot{}, err
-		}
-		candidate = availability.FilterAgent(candidate, catalog)
-		candidateSnapshots = append(candidateSnapshots, snapshotAgent(candidate))
-		toolNames = append(toolNames, candidate.Tools...)
-	}
-	toolSnapshots := snapshotTools(catalog, toolNames)
+	toolSnapshots := snapshotTools(catalog, agent.Tools)
 	modelRouting, err := r.captureModelRoutingSnapshot()
 	if err != nil {
 		return domain.RuntimeSnapshot{}, err
@@ -92,10 +61,9 @@ func (r *Runtime) captureRuntimeSnapshot(mode string, agent domain.Agent, candid
 	runBudget := r.runBudget
 	toolSchema := r.toolSchemaConfig
 	snapshot := domain.RuntimeSnapshot{
-		SchemaVersion:   domain.CurrentRuntimeSnapshotVersion,
-		Mode:            mode,
-		Agent:           snapshotAgent(agent),
-		CandidateAgents: candidateSnapshots,
+		SchemaVersion: domain.CurrentRuntimeSnapshotVersion,
+		Mode:          mode,
+		Agent:         snapshotAgent(agent),
 		Embedding: domain.RuntimeEmbeddingSnapshot{
 			Provider: identity.EmbeddingProvider, BaseURL: identity.EmbeddingBaseURL,
 			Model: identity.EmbeddingModel, Dimensions: identity.EmbeddingDimensions,
@@ -107,7 +75,6 @@ func (r *Runtime) captureRuntimeSnapshot(mode string, agent domain.Agent, candid
 		ToolProgressGuard:  progress.NormalizeConfig(r.toolProgressConfig),
 		ToolSchema:         &toolSchema,
 		ContextAssembly:    contextassembly.NormalizeConfig(r.contextAssemblyConfig),
-		RouterMode:         r.routerMode,
 		RunBudget:          cloneRunBudget(runBudget),
 		CreatedAt:          time.Now().UTC(),
 	}
@@ -189,19 +156,10 @@ func (r *Runtime) ListSkills(workspaceID string) ([]domain.SkillMetadata, error)
 func snapshotAgent(agent domain.Agent) domain.RuntimeAgentSnapshot {
 	return domain.RuntimeAgentSnapshot{
 		ID: agent.ID, Name: agent.Name, Description: agent.Description, SystemPrompt: agent.SystemPrompt,
-		RoutingHints: cloneAgentRoutingHints(agent.RoutingHints),
-		Tools:        append([]string(nil), agent.Tools...), MemoryEnabled: agent.MemoryEnabled,
+		Tools: append([]string(nil), agent.Tools...), MemoryEnabled: agent.MemoryEnabled,
 		Skills:           append([]string(nil), agent.Skills...),
 		SkillPolicies:    domain.NormalizeAgentConfig(agent).SkillPolicies,
 		RetrievalEnabled: agent.RetrievalEnabled, Executor: domain.DefaultAgentExecutor,
-	}
-}
-
-func cloneAgentRoutingHints(hints domain.AgentRoutingHints) domain.AgentRoutingHints {
-	return domain.AgentRoutingHints{
-		Capabilities: append([]string(nil), hints.Capabilities...),
-		TaskExamples: append([]string(nil), hints.TaskExamples...),
-		Exclusions:   append([]string(nil), hints.Exclusions...),
 	}
 }
 

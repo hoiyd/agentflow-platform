@@ -21,7 +21,7 @@ for file in \
 done
 
 if [[ -n "${LIVE_BENCHMARK_DIR:-}" ]]; then
-  for file in manifest.json rag-semantic.json tool-context-vs-tools.json route-query-match.json route-llm-ranking.json; do
+  for file in manifest.json rag-semantic.json tool-context-vs-tools.json; do
     [[ -s "${LIVE_BENCHMARK_DIR}/${file}" ]] || {
       printf 'Missing live benchmark evidence: %s\n' "${LIVE_BENCHMARK_DIR}/${file}" >&2
       exit 1

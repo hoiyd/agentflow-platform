@@ -16,7 +16,7 @@ config:
 flowchart TD
     Conversation --> Run
     Run -->|Single| Direct["Direct Turn"]
-    Run -->|Multi / Loop| Stage
+    Run -->|Loop| Stage
     Stage --> Staged["Stage-owned Turn"]
     Direct --> Operations["Retrieval, logical Model Calls and Tool Calls"]
     Staged --> Operations
@@ -59,8 +59,8 @@ See [Task State](../runtime/task-state.md).
 
 ## Runtime Snapshot
 
-Immutable execution protocol captured at Run creation: mode, Agent(s)/prompts
-and routing inputs, Chat route catalog/affinity and generation profiles,
+Immutable execution protocol captured at Run creation: mode, Agent, system
+prompt, Chat route catalog/affinity and generation profiles,
 independent embedding identity, Tool definitions/security/progress, Skill content,
 Context Assembly/Compaction config, Loop limits, and Run Budget. Completion
 Contracts are also frozen for opted-in Runs. Resume reconstructs this protocol;
@@ -84,15 +84,14 @@ historical decoding and database migrations remain separate read/upgrade paths.
 
 ## Stage
 
-Named orchestration phase created only by an orchestrator. Multi uses
-Planner/Router/Worker/Reviewer/Finalizer; Loop uses Observe/Plan/Act/Review/Decide.
+Named phase of orchestration. Loop uses Observe/Plan/Act/Review/Decide.
 Single normally has none. A Stage records input/output, status, selected Agent,
-and optional Iteration. It can have zero Turns (rule-based Router) or multiple
-Turns; it is not an arbitrary Model Call, retry, Tool, or retrieval operation.
+and optional Iteration. A Stage may span multiple Turns;
+it is not an arbitrary Model Call, retry, Tool, or retrieval operation.
 
 `CollaborationStep` is the existing persisted/API record for one Stage
 occurrence. Its ID is the related event `stage_id`, not a separate execution
-layer. Multi Worker isolation does not create a Child Run.
+layer.
 
 ## Turn
 
@@ -137,8 +136,7 @@ lookup is Retrieval activity, not a Tool Call. Explicit `knowledge_search` or
 
 ## Mode
 
-Orchestration choice: Single (`single`) runs a direct Turn, Multi (`multi_agent`)
-coordinates fixed Stages, and Loop (`autonomous`) repeats bounded Iterations.
+Orchestration choice: Single (`single`) runs a direct Turn; Loop (`autonomous`) repeats bounded Iterations.
 It does not redefine Run, Stage or Turn. [Execution modes](../runtime/execution-modes.md)
 owns topology, human checkpoints and selection guidance.
 

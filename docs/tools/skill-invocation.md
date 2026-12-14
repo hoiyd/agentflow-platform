@@ -19,12 +19,11 @@ Agent, not unrelated Agents or future Runs.
 The Single-mode Skill picker lists bound methods with their policy and dependency
 failures. Unready methods cannot be selected; saved bindings remain visible.
 **Automatic** (or **No explicit skill** when all bindings require explicit input)
-removes the prefix only; it does not change configuration. Multi/Loop users can
-type the same prefix; no Agent configuration controls are added to those modes.
+removes the prefix only; it does not change configuration. Loop users can
+type the same prefix.
 
-Only the original user task supplies invocation intent. Generated plans, Worker
-prompts, answer text, Tool results and Skill descriptions cannot impersonate that
-prefix. Current Stage input and original Skill input are separate in the Turn
+Only the original user task supplies invocation intent. Generated plans,
+answer text, Tool results and Skill descriptions cannot impersonate that prefix. Current Stage input and original Skill input are separate in the Turn
 request; clarification checkpoints preserve the latter. User task text is not
 expanded into macros or executed as commands.
 Steering messages and clarification answers do not select a new explicit-only
@@ -97,7 +96,7 @@ Snapshots; no rewriting of existing bindings/content is required.
 
 The focused browser gate uses production Next.js/Go composition, real Bindings,
 disposable Postgres and a strict deterministic provider. It checks explicit vs
-model selection, generated-prefix rejection, dependency errors, all three modes,
+model selection, generated-prefix rejection, dependency errors, both modes,
 policy save/reload and old Snapshot stability. It retains a desktop screenshot
 and `skill-policy-evidence.json` with identities, inputs, frozen config and events.
 

@@ -54,7 +54,7 @@ the owning test. Keep the detailed matrix with that test or its feature contract
 not in a second cross-project checklist.
 
 - Stub external transport, not Tool descriptors, authorization, Store or business behavior.
-- Give each case its own Conversation, owned Agent and explicit Tools/routing signals.
+- Give each case its own Conversation, owned Agent and explicit Tools.
   Do not depend on earlier cases, shared names or global templates.
 - Select Provider scenarios from the current request, excluding recalled prefixes;
   inspect full wire history for protocol assertions, not for choosing a fault.

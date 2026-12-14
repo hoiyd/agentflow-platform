@@ -10,35 +10,6 @@ import { ReasoningDisclosure } from "./ReasoningDisclosure";
 afterEach(cleanup);
 
 for (const read of ["delayed", "failed"] as const) {
-  it(`multi_agent hides continuation sections while clarification hydration is ${read}`, () => {
-    const onContinue = vi.fn();
-    const props: Partial<ComponentProps<typeof ChatWorkspace>> = {
-      chatMode: "multi_agent", runStatus: "waiting_for_user", isCollaborationPanelOpen: true,
-      showCollaborationPanel: true, showAutonomousTrace: false,
-      clarifications: [], clarificationLoading: read === "delayed",
-      clarificationError: read === "failed" ? "Clarification read unavailable" : "",
-      onContinue,
-      collaborationSteps: [{role:"planner",status:"completed"}]
-    };
-    const view = render(workspace([], false, [], props));
-    const region = "Review generated plan";
-    const button = "Approve & Continue";
-    expect(screen.queryByRole("region", {name:region})).toBeNull();
-    expect(screen.queryByRole("button", {name:button})).toBeNull();
-    if (read === "failed") expect(screen.getByRole("alert").textContent).toBe("Clarification read unavailable");
-    view.rerender(workspace([], false, [], {...props,isCollaborationPanelOpen:false}));
-    expect(screen.queryByRole("button", {name:"Review Plan & Continue"})).toBeNull();
-    expect(screen.getByRole("button", {name:"Show Collaboration Trace"})).toBeTruthy();
-    expect(onContinue).not.toHaveBeenCalled();
-    view.rerender(workspace([], false, [], {...props,clarificationLoading:false,clarificationError:"",planDraft:"Approved plan"}));
-    expect(screen.queryByRole("alert")).toBeNull();
-    expect(screen.getByRole("region", {name:region})).toBeTruthy();
-    fireEvent.click(screen.getByRole("button", {name:button}));
-    expect(onContinue).toHaveBeenCalledWith("Approved plan",{});
-  });
-}
-
-for (const read of ["delayed", "failed"] as const) {
   it(`keeps saved clarification evidence but disables its action while hydration is ${read}`, () => {
     const onClarificationResume = vi.fn();
     render(workspace([], false, [], {
@@ -57,23 +28,6 @@ for (const read of ["delayed", "failed"] as const) {
     if (read === "failed") expect(screen.getByRole("alert").textContent).toBe("Clarification read unavailable");
   });
 }
-
-it("multi_agent waits for command settlement before accepting plan continuation", () => {
-  const onContinue = vi.fn();
-  const props: Partial<ComponentProps<typeof ChatWorkspace>> = {
-    chatMode: "multi_agent", runStatus: "waiting_for_user", isCollaborationPanelOpen: true,
-    showCollaborationPanel: true, showAutonomousTrace: false,
-    planDraft: "Approved plan", onContinue,
-    collaborationSteps: [{ role: "planner", status: "completed" }]
-  };
-  const view = render(workspace([], true, [], props));
-  const name = "Approve & Continue";
-  expect((screen.getByRole("button", { name }) as HTMLButtonElement).disabled).toBe(true);
-  view.rerender(workspace([], false, [], { ...props, isCanceling: true }));
-  expect((screen.getByRole("button", { name }) as HTMLButtonElement).disabled).toBe(true);
-  view.rerender(workspace([], false, [], props));
-  expect((screen.getByRole("button", { name }) as HTMLButtonElement).disabled).toBe(false);
-});
 
 it("shows live reasoning separately and drops unfinished text when the Run stops", () => {
   const entry: ReasoningEntry = { run_id: "run-1", turn_id: "turn-1", model_call_id: "call-1", format: "deepseek_reasoning_content", status: "receiving", text: "Safe live prefix" };
@@ -134,13 +88,11 @@ function message(id: string, role: Message["role"], content: string): Message {
 function workspace(messages: Message[], isStreaming: boolean, reasoning: ReasoningEntry[] = [], overrides: Partial<ComponentProps<typeof ChatWorkspace>> = {}) {
   const noop = vi.fn();
   return <ChatWorkspace
-    agents={[]}
     autonomousProgress={null}
     chatMode="single"
     collaborationSteps={[]}
     isCanceling={false}
     isCollaborationPanelOpen={false}
-    isContinuing={false}
     isResuming={false}
     isStreaming={isStreaming}
     isTaskStatePanelOpen={false}
@@ -148,22 +100,13 @@ function workspace(messages: Message[], isStreaming: boolean, reasoning: Reasoni
     reasoning={reasoning}
     messagesRef={{ current: null }}
     onCancel={noop}
-    onContinue={noop}
     onModeChange={noop}
     onPanelOpenChange={noop}
     onPromptSelect={noop}
-    onRoleSelect={noop}
-    onRoutingRequirementsChange={noop}
     onTaskStateClose={noop}
     onTaskStateRefresh={noop}
-    onPlanDraftChange={noop}
-    planDraft=""
-    routingRequirements={{}}
     runStatus={isStreaming ? "running" : "failed"}
-    selectedRole="planner"
     showAutonomousTrace={false}
-    showCollaborationDag={false}
-    showCollaborationPanel={false}
     taskState={null}
     taskStateError=""
     taskStateLoading={false}

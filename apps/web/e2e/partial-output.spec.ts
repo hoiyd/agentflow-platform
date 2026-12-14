@@ -4,7 +4,7 @@ import { createWorkspaceChatAgent, defaultWorkspaceID } from "./fixtures/workspa
 test.skip(process.env.AGENTFLOW_REASONING_TEST !== "1", "requires isolated reasoning fixture");
 const api = "http://127.0.0.1:18080";
 
-for (const mode of ["Single agent", "Multi-agent", "Bounded loop"]) {
+for (const mode of ["Single agent", "Bounded loop"]) {
 test(`${mode}: committed answer and reasoning survive refresh, reset and cancellation without restarting the provider`, async ({ page, request }) => {
   await page.goto("/workspace");
   await expect(page.getByText("API connected", { exact: true })).toBeVisible();
@@ -12,13 +12,9 @@ test(`${mode}: committed answer and reasoning survive refresh, reset and cancell
   await page.getByRole("button", { name: "Direct Single agent", exact: true }).click();
   await page.getByRole("button", { name: "New agent", exact: true }).click();
   const dialog = page.getByRole("dialog", { name: "Create new agent" });
-  const capability = `partial${mode.toLowerCase().replace(/[^a-z]/g, "")}${test.info().repeatEachIndex}`;
   await dialog.getByLabel("Name", { exact: true }).fill(`Partial recovery ${mode}`);
   await dialog.getByRole("textbox", { name: "Description", exact: true }).fill("partial recovery fixture specialist");
   await dialog.getByRole("textbox", { name: "System prompt", exact: true }).fill("Use the clock and explain evidence.");
-  await dialog.getByText("Routing signals", { exact: true }).click();
-  await dialog.getByRole("textbox", { name: "Capabilities", exact: true }).fill(capability);
-  await dialog.getByRole("textbox", { name: "Example tasks", exact: true }).fill("reasoning-partial-gate checkpoint recovery");
   await dialog.getByLabel("Memory retrieval", { exact: true }).uncheck();
   await dialog.getByLabel("Knowledge retrieval", { exact: true }).uncheck();
   await dialog.getByRole("checkbox", { name: "get_current_time", exact: true }).check();
@@ -27,11 +23,6 @@ test(`${mode}: committed answer and reasoning survive refresh, reset and cancell
   await page.getByRole("region", { name: "Chat mode", exact: true }).getByRole("button", { name: new RegExp(mode) }).click();
   await page.getByPlaceholder("Ask AgentFlow anything...").fill("reasoning-partial-gate: checkpoint recovery");
   await page.getByRole("button", { name: "Send message", exact: true }).click();
-  if (mode === "Multi-agent") {
-    await page.getByText("Routing requirements", { exact: true }).click();
-    await page.getByRole("textbox", { name: "Preferred capabilities", exact: true }).fill(capability);
-    await page.getByRole("button", { name: "Approve & Continue" }).click();
-  }
   const href = await page.getByRole("link", { name: "View trace" }).getAttribute("href");
   const id = href!.split("/").at(-1)!;
   const projection = async () => (await request.get(`${api}/api/runs/${id}/projection`)).json();

@@ -1,7 +1,7 @@
 # Read-only Planning
 
 `execution_constraint=plan_only` is an opt-in Run restriction, independent of
-Single, Multi-Agent and Bounded Loop orchestration. Omission preserves ordinary
+Single and Bounded Loop orchestration. Omission preserves ordinary
 execution. The frozen restriction can only reduce existing authorization.
 
 Planning exposes authorized read Tools, but rejects mutations in the Executor,
@@ -14,9 +14,7 @@ proof of arbitrary Handler purity. New Bindings still need contract/fault tests.
 ## Use and Persistence
 
 Select **Read-only planning** beside Verification before sending a task, or add
-`"execution_constraint":"plan_only"` to `POST /api/chat`. This is separate from
-Multi-Agent's existing planner Stage/Continue approval, which does not grant
-write access to a planning Run. Omit the field for ordinary execution.
+`"execution_constraint":"plan_only"` to `POST /api/chat`. Omit the field for ordinary execution.
 The browser checks `/health.planning_contract_version` before planning or plan
 execution requests and rejects an older backend before sending the task. Update
 the backend first and avoid mixed-version serving; raw API clients must make the
@@ -86,7 +84,7 @@ TEST_DATABASE_URL='<dedicated-test-postgres-url>' AGENTFLOW_PLANNING_TEST=1 \
 ```
 
 The focused browser gate uses production composition, real file Bindings,
-disposable Postgres and a deterministic HTTP provider. It covers all three modes,
+disposable Postgres and a deterministic HTTP provider. It covers both modes,
 Skill-guided forged writes, Task State/command denial, reload, a separate writing
 execution, duplicate starts, cross-Workspace rejection and changed materials.
 `planning-evidence.json` records inputs, Snapshots, Run/events, source fingerprints,

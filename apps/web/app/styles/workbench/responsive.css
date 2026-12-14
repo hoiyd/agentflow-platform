@@ -83,29 +83,6 @@
     grid-column: 1 / -1;
   }
 
-  .collaboration-dag {
-    grid-column: auto;
-    padding: 8px 14px;
-  }
-
-  .dag-header {
-    align-items: flex-start;
-    flex-direction: column;
-    gap: 2px;
-  }
-
-  .dag-header strong {
-    text-align: left;
-  }
-
-  .dag-flow {
-    grid-template-columns: repeat(5, minmax(92px, 1fr));
-  }
-
-  .dag-item {
-    min-width: 92px;
-  }
-
   .composer {
     padding: 10px 14px 14px;
   }
@@ -117,7 +94,7 @@
   .status { display: none; }
 
   .mode-chooser {
-    grid-template-columns: repeat(3, minmax(0, 1fr));
+    grid-template-columns: repeat(2, minmax(0, 1fr));
   }
 
   .mode-chooser button {

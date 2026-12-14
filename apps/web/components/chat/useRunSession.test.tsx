@@ -2,7 +2,7 @@ import { act, cleanup, renderHook, waitFor } from "@testing-library/react";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { useRunSession } from "./useRunSession";
 
-const api = vi.hoisted(() => ({continueRun:vi.fn()}));
+const api = vi.hoisted(() => ({}));
 const questions = vi.hoisted(() => ({listClarifications:vi.fn(),answerClarification:vi.fn(),resumeClarification:vi.fn()}));
 vi.mock("../../lib/api", async original => ({...await original<typeof import("../../lib/api")>(),...api}));
 vi.mock("../../lib/clarification-api", () => questions);
@@ -20,16 +20,14 @@ function mountSession() {
   return {...hook,workspace,onReload};
 }
 
-it("blocks both resume commands and plan continuation while hydration is pending or rejected", async () => {
+it("blocks resume commands while hydration is pending or rejected", async () => {
   let reject!: (error: Error) => void;
   questions.listClarifications.mockImplementation(() => new Promise((_resolve, fail) => { reject = fail; }));
   const {result,workspace} = mountSession();
   await act(async () => {
     await result.current.resumeClarification("question-1");
-    await result.current.continuePlan("plan");
   });
   expect(questions.resumeClarification).not.toHaveBeenCalled();
-  expect(api.continueRun).not.toHaveBeenCalled();
   expect(workspace.setMessages).not.toHaveBeenCalled();
   await act(async () => reject(new Error("hydration failed")));
   await act(async () => { await result.current.resumeClarification("question-1"); });

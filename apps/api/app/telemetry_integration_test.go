@@ -133,7 +133,7 @@ func TestProductionTelemetryCommittedExecution(t *testing.T) {
 	if err != nil || response.StatusCode != 200 || len(workspaces) != 1 {
 		t.Fatalf("owned workspaces: %+v %v", workspaces, err)
 	}
-	for _, mode := range []string{"single", "multi_agent", "autonomous"} {
+	for _, mode := range []string{"single", "autonomous"} {
 		data, _ := json.Marshal(map[string]string{"message": "owner-tools: PRIVATE_OTEL_CANARY check time zones", "mode": mode})
 		response, err := client.Post(server.URL+"/api/chat", "application/json", bytes.NewReader(data))
 		if err != nil {
@@ -144,33 +144,9 @@ func TestProductionTelemetryCommittedExecution(t *testing.T) {
 		if err != nil || response.StatusCode != 200 || !bytes.Contains(body, []byte("event: done")) {
 			t.Fatalf("%s chat failed: status=%d error=%v %s", mode, response.StatusCode, err, body)
 		}
-		if mode == "multi_agent" {
-			runs, err := application.store.ListRunsByWorkspace(workspaces[0].ID)
-			if err != nil {
-				t.Fatal(err)
-			}
-			waiting := ""
-			for _, run := range runs {
-				if run.Status == domain.RunWaitingForUser {
-					waiting = run.ID
-				}
-			}
-			if waiting == "" {
-				t.Fatal("Multi must preserve its real plan-approval boundary")
-			}
-			response, err = client.Post(server.URL+"/api/runs/"+waiting+"/continue", "application/json", strings.NewReader(`{"plan":"owner-tools: check the requested time zones, then review the result"}`))
-			if err != nil {
-				t.Fatal(err)
-			}
-			body, err = io.ReadAll(response.Body)
-			response.Body.Close()
-			if err != nil || response.StatusCode != 200 || !bytes.Contains(body, []byte("event: done")) {
-				t.Fatalf("Multi Resume failed: %v %s", err, body)
-			}
-		}
 	}
 	runs, err := application.store.ListRunsByWorkspace(workspaces[0].ID)
-	if err != nil || len(runs) != 3 {
+	if err != nil || len(runs) != 2 {
 		t.Fatalf("runs: %d %v", len(runs), err)
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
@@ -238,9 +214,6 @@ func TestProductionTelemetryCommittedExecution(t *testing.T) {
 			if span.Name == "agentflow.run" {
 				traceIDs = append(traceIDs, hex.EncodeToString(span.TraceId))
 			}
-		}
-		if run.RuntimeSnapshot.Mode == "multi_agent" && len(traceIDs) != 2 {
-			t.Fatal("plan approval/Resume must produce two execution segments")
 		}
 		if endpoint := os.Getenv("TEST_JAEGER_URL"); endpoint != "" {
 			verifyJaegerTrace(t, endpoint, run.ID, traceIDs, counts)

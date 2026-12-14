@@ -31,7 +31,7 @@ Their entry files and report conventions are intentionally different.
 
 In the workbench, open **Project instructions** beside the message input, choose a
 **Source directory**, select up to 16 task files and **Apply instructions**. The
-selection is visible for new Runs in all three modes and retained for that
+selection is visible for new Runs in both modes and retained for that
 Workspace in the browser tab.
 Cancel leaves it unchanged; **Clear selection** removes it. Existing Runs keep
 their frozen instructions. Administrators register sources in configuration;

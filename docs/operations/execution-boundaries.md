@@ -61,8 +61,8 @@ ranges remain denied even if an operator lists them as an origin.
 - Tavily uses the same dial policy for its fixed HTTPS origin and sends its
   own scoped credential only to `/search`; it cannot select another destination.
 Host Command Verifier is retired in all auth modes. New command contracts are
-rejected before Run creation; historical command contracts cannot Resume,
-Continue or Reverify. Their Evidence and Artifacts remain readable. The separate
+rejected before Run creation; historical command contracts cannot Resume
+or Reverify. Their Evidence and Artifacts remain readable. The separate
 [sbx Tool](sandbox-execution.md) is not an automatic verifier replacement.
 Skill resources already use `os.Root`, regular-file and symlink checks, text
 limits and frozen content; they do not inherit command permissions.

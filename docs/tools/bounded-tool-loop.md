@@ -23,7 +23,7 @@ flowchart TD
     class Executor focus;
 ```
 
-Single, the isolated Multi Worker Stage, and Autonomous Act use the same loop.
+Single and Autonomous Act use the same loop.
 The Autonomous iteration count is not a Tool-loop limit. Each request uses the
 frozen authorized Tool candidates and existing Context Assembler, Manifest, Request
 Capture, Run Budget, Usage Ledger, and Progress Guard.
@@ -37,8 +37,7 @@ animation is added. Tool-free Chat uses the same Provider adapter without Tool d
 the default eager mode exposes all ready definitions. Neither mode changes
 the frozen candidate set or execution authority.
 
-Routing's initial schema estimate and Turn execution share one effective policy:
-Planner always uses eager in every Run mode; other roles use the frozen
+Routing's initial schema estimate and Turn execution share the frozen
 `ToolSchema` configuration, defaulting to eager when absent. Both reuse the
 Tool loop's initial wire plan. This does not reserve space for later discovery:
 each round still passes the existing Context Assembler limits.
@@ -78,7 +77,7 @@ reported as completed. Providers must support streaming native Tool calling;
 there is no silent non-streaming or Tool-disabling fallback.
 
 Scope: Single Chat delivers these chunks through the existing Chat/Run SSE and
-frontend draft. Multi Worker and Autonomous Act use the same streaming Tool
+frontend draft. Autonomous Act uses the same streaming Tool
 protocol internally; their orchestration still chooses when to publish the
 final reviewed/Decide output. This change does not make every planning,
 reviewing or finalizing Stage token-streamed, nor add thinking-text UI.
@@ -207,7 +206,7 @@ event lifecycle, result and pass/fail outcome. Test sources define exact inputs
 and local provider responses. Tests verify settled logical calls against
 physical Request Capture records and unique Tool identities. This uses no live
 provider, credentials, production database or quality judge. The Mode test
-executes actual Single, approved Multi Worker and Autonomous Act entry points;
+executes actual Single and Autonomous Act entry points;
 the recovery test distinguishes same-Stage journal replay from cross-Stage
 Resume refusal. No browser automation or visual claim is included.
 

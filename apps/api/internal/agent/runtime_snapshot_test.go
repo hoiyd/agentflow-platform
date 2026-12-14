@@ -66,7 +66,6 @@ func TestRuntimeSnapshotIsSecretFreeAndRestoresFrozenConfiguration(t *testing.T)
 	}}, client)
 	agent, err := fixtureStore.CreateAgent(domain.Agent{
 		Name: "Frozen agent", SystemPrompt: "original prompt", Tools: []string{"calculator"},
-		RoutingHints:  domain.AgentRoutingHints{Capabilities: []string{"original capability"}},
 		MemoryEnabled: true, RetrievalEnabled: true, Executor: domain.DefaultAgentExecutor,
 	})
 	if err != nil {
@@ -125,7 +124,6 @@ func TestRuntimeSnapshotIsSecretFreeAndRestoresFrozenConfiguration(t *testing.T)
 	}
 
 	agent.SystemPrompt = "mutated prompt"
-	agent.RoutingHints.Capabilities[0] = "mutated capability"
 	agent.Tools = nil
 	if _, err := fixtureStore.UpdateAgent(agent); err != nil {
 		t.Fatalf("update agent: %v", err)
@@ -147,9 +145,6 @@ func TestRuntimeSnapshotIsSecretFreeAndRestoresFrozenConfiguration(t *testing.T)
 	}
 	if restored.agent.SystemPrompt != "original prompt" {
 		t.Fatalf("expected frozen prompt, got %q", restored.agent.SystemPrompt)
-	}
-	if len(restored.agent.RoutingHints.Capabilities) != 1 || restored.agent.RoutingHints.Capabilities[0] != "original capability" {
-		t.Fatalf("expected frozen routing hints, got %#v", restored.agent.RoutingHints)
 	}
 	if _, ok := restored.catalog.Resolve("calculator"); ok {
 		t.Fatal("frozen definitions must not override current operator revocation")
@@ -268,7 +263,7 @@ func TestRuntimeSnapshotResumeSupportsOnlyCurrentVersion(t *testing.T) {
 func TestV14MultiAgentSnapshotIsReplayOnly(t *testing.T) {
 	snapshot := testRuntimeSnapshot()
 	snapshot.SchemaVersion = domain.RoutingHintsRuntimeSnapshotVersion
-	snapshot.Mode = ChatModeMultiAgent
+	snapshot.Mode = domain.RetiredMultiAgentMode
 	snapshot.AutonomousLimits = nil
 	snapshot.CandidateAgents = []domain.RuntimeAgentSnapshot{{ID: "worker", Executor: domain.DefaultAgentExecutor}}
 	runtime := newRuntimeForTest(RuntimeOptions{Store: fixturestore.New()}, newHTTPFixtureClientForTest())
@@ -394,7 +389,7 @@ func TestCaptureAutonomousSnapshotStoresRuntimeAndToolsOnlyInRunBudget(t *testin
 	}, RunBudget: domain.RuntimeRunBudget{
 		MaxRuntimeMS: (15 * time.Minute).Milliseconds(), MaxToolCalls: 50,
 	}}, openai.NewClient("", "", "test-model"))
-	snapshot, err := runtime.captureRuntimeSnapshot(ChatModeAutonomous, domain.Agent{ID: "agent"}, nil)
+	snapshot, err := runtime.captureRuntimeSnapshot(ChatModeAutonomous, domain.Agent{ID: "agent"})
 	if err != nil {
 		t.Fatalf("capture snapshot: %v", err)
 	}

@@ -34,14 +34,24 @@ func TestRunStreamFailureUsesDurableCancellationState(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			storage, run := createHTTPTestRun(t)
-			if _, err := storage.UpdateRunStatus(run.ID, tc.status, ""); err != nil {
+			snapshot := testRuntimeSnapshot()
+			snapshot.Mode = "autonomous"
+			run, err := storage.CreateRunWithContract(run.AgentID, run.ConversationID, snapshot, nil)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if _, err := storage.UpdateRunStatus(run.ID, domain.RunFailedRecoverable, ""); err != nil {
 				t.Fatal(err)
 			}
 			runtime := newRuntimeForTest(agentpkg.RuntimeOptions{Store: storage}, newHTTPFixtureClientForTest())
-			handler := &Handler{store: storage, agentRuntime: canceledContinuation{AgentRuntimeOperations: runtime, err: tc.err}, runController: concurrency.NewRunController(concurrency.RunOptions{MaxConcurrent: 1})}
+			handler := &Handler{store: storage, agentRuntime: canceledContinuation{AgentRuntimeOperations: runtime, err: tc.err, setStatus: func() {
+				if _, e := storage.UpdateRunStatus(run.ID, tc.status, ""); e != nil {
+					t.Fatal(e)
+				}
+			}}, runController: concurrency.NewRunController(concurrency.RunOptions{MaxConcurrent: 1})}
 			recorder := httptest.NewRecorder()
-			request := httptest.NewRequest(http.MethodPost, "/api/runs/"+run.ID+"/continue", strings.NewReader(`{"plan":"test"}`))
-			handler.continueRun(recorder, request)
+			request := httptest.NewRequest(http.MethodPost, "/api/runs/"+run.ID+"/resume", strings.NewReader(`{}`))
+			handler.resumeRun(recorder, request)
 			current, ok, err := storage.GetRun(run.ID)
 			if err != nil || !ok || current.Status != tc.wantStatus {
 				t.Fatalf("run status=%s ok=%t err=%v", current.Status, ok, err)
@@ -66,11 +76,13 @@ func TestRunStreamFailureUsesDurableCancellationState(t *testing.T) {
 }
 
 type canceledContinuation struct {
+	setStatus func()
 	AgentRuntimeOperations
 	err error
 }
 
-func (r canceledContinuation) ContinueCollaboration(context.Context, string, string, domain.AgentRoutingRequirements) (<-chan domain.RunEvent, <-chan error) {
+func (r canceledContinuation) ResumeRecoverableAutonomous(context.Context, string, string) (<-chan domain.RunEvent, <-chan error) {
+	r.setStatus()
 	events := make(chan domain.RunEvent)
 	close(events)
 	errs := make(chan error, 1)

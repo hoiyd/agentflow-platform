@@ -11,7 +11,7 @@ test("structured report contract gates machine results across modes and failures
   await expect(page.getByText("API connected", { exact: true })).toBeVisible();
   const workspace = await defaultWorkspaceID(page);
   const headers = { "X-Workspace-ID": workspace };
-  await createWorkspaceChatAgent(page, workspace, "Report extractor", { tools: ["calculator"], routing_hints: { capabilities: ["report"], task_examples: ["structured-output-gate"], exclusions: [] } });
+  await createWorkspaceChatAgent(page, workspace, "Report extractor", { tools: ["calculator"] });
   await page.getByRole("button", { name: /^Verification/ }).click();
   const dialog = page.getByRole("dialog", { name: "Verification" });
   await dialog.getByLabel("Disabled", { exact: true }).check();
@@ -25,18 +25,13 @@ test("structured report contract gates machine results across modes and failures
   await test.info().attach("structured-output-config.png", { body: await page.screenshot(), contentType: "image/png" });
   await dialog.getByRole("button", { name: "Save policy", exact: true }).click();
   const runs = [];
-  for (const [mode, outcome] of [["Single agent", "valid"], ["Multi-agent", "valid"], ["Bounded loop", "valid"], ["Single agent", "invalid"], ["Single agent", "mismatch"], ["Single agent", "cutoff"], ["Single agent", "refusal"], ["Single agent", "partial"]] as const) {
+  for (const [mode, outcome] of [["Single agent", "valid"], ["Bounded loop", "valid"], ["Single agent", "invalid"], ["Single agent", "mismatch"], ["Single agent", "cutoff"], ["Single agent", "refusal"], ["Single agent", "partial"]] as const) {
     await page.getByRole("button", { name: "New conversation", exact: true }).click();
     await page.getByRole("region", { name: "Chat mode" }).getByRole("button", { name: new RegExp(mode) }).click();
     const sent = page.waitForRequest(r => r.url() === `${api}/api/chat` && r.method() === "POST");
     await page.getByPlaceholder("Ask AgentFlow anything...").fill(`structured-output-gate-${outcome}: Extract supplied material: Project Alpha uses Go. Total 2 + 3 deployments.`);
     await page.getByRole("button", { name: "Send message", exact: true }).click();
     expect((await sent).postDataJSON().completion_contract.output.mode).toBe("strict");
-    if (mode === "Multi-agent") {
-      await page.getByText("Routing requirements", { exact: true }).click();
-      await page.getByRole("textbox", { name: "Preferred capabilities", exact: true }).fill("report");
-      await page.getByRole("button", { name: "Approve & Continue", exact: true }).click();
-    }
     const trace = page.getByRole("link", { name: "View trace", exact: true });
     await expect(trace).toBeVisible();
     const id = (await trace.getAttribute("href"))!.split("/").at(-1)!;

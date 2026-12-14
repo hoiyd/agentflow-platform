@@ -100,7 +100,7 @@ func TestResumeRecoverableRunThroughAPIStreamsAndCompletes(t *testing.T) {
 	writeBenchmarkReplayArtifact(t, "benchmark-recovery-before-replay.json", beforeResume)
 
 	client := newHTTPFixtureClientForTest()
-	runtime := newRuntimeForTest(agent.RuntimeOptions{Store: fixtureStore, RouterMode: agent.RouterModeQuery, Autonomous: agent.AutonomousLimits{
+	runtime := newRuntimeForTest(agent.RuntimeOptions{Store: fixtureStore, Autonomous: agent.AutonomousLimits{
 		MaxIterations:  2,
 		MaxRuntime:     time.Minute,
 		MaxOutputChars: 60000,
@@ -117,7 +117,7 @@ func TestResumeRecoverableRunThroughAPIStreamsAndCompletes(t *testing.T) {
 	req := httptest.NewRequest(http.MethodPost, "/api/runs/"+run.ID+"/resume", bytes.NewReader([]byte(`{"user_input":"Resume from test"}`)))
 	recorder := httptest.NewRecorder()
 	handler.resumeRun(recorder, req)
-	if probe.autonomous != 1 || probe.collaboration != 0 {
+	if probe.autonomous != 1 {
 		t.Fatalf("Resume must invoke exactly one matching entry: %+v", probe)
 	}
 	if recorder.Code != http.StatusOK {
@@ -196,63 +196,6 @@ func writeBenchmarkReplayArtifact(t *testing.T, name string, replay domain.RunRe
 	if err := os.WriteFile(filepath.Join(dir, name), content, 0600); err != nil {
 		t.Fatal(err)
 	}
-}
-
-func TestResumeRecoverableCollaborationThroughAPIUsesDurableStages(t *testing.T) {
-	fixtureStore := fixturestore.New()
-	conversation, err := fixtureStore.CreateConversation("Recoverable collaboration API resume")
-	if err != nil {
-		t.Fatal(err)
-	}
-	runtime := newRuntimeForTest(agent.RuntimeOptions{Store: fixtureStore, RouterMode: agent.RouterModeQuery}, newHTTPFixtureClientForTest())
-	prepared, err := runtime.PrepareCollaborationRunWithContract(context.Background(), "agent_planner", conversation.ID, nil)
-	if err != nil {
-		t.Fatal(err)
-	}
-	for _, step := range []domain.CollaborationStep{
-		{Role: "planner", AgentID: "agent_planner", Input: "Implement the API change", Output: "Inspect, implement, and test."},
-		{Role: "router", AgentID: "agent_planner", Input: "route", Output: "agent_planner"},
-		{Role: "worker", AgentID: "agent_planner", Input: "work", Output: "durable worker result"},
-	} {
-		step.RunID, step.ConversationID, step.Status = prepared.Run.ID, conversation.ID, domain.CollaborationStepCompleted
-		if _, err := fixtureStore.CreateCollaborationStep(step); err != nil {
-			t.Fatal(err)
-		}
-	}
-	if _, err := fixtureStore.UpdateRunStatus(prepared.Run.ID, domain.RunFailedRecoverable, "worker interrupted"); err != nil {
-		t.Fatal(err)
-	}
-
-	probe := &resumeEntryProbe{AgentRuntimeOperations: runtime}
-	handler := &Handler{
-		store: fixtureStore, agentRuntime: probe,
-		runController: concurrency.NewRunController(concurrency.RunOptions{MaxConcurrent: 1, QueueSize: 1, WaitTimeout: time.Second}),
-	}
-	recorder := httptest.NewRecorder()
-	handler.resumeRun(recorder, httptest.NewRequest(http.MethodPost, "/api/runs/"+prepared.Run.ID+"/resume", bytes.NewReader([]byte(`{}`))))
-	if probe.autonomous != 0 || probe.collaboration != 1 {
-		t.Fatalf("Resume must invoke exactly one matching entry: %+v", probe)
-	}
-	if recorder.Code != http.StatusOK || !strings.Contains(recorder.Body.String(), "event: done") {
-		t.Fatalf("resume response: status=%d body=%s", recorder.Code, recorder.Body.String())
-	}
-	updated, ok, err := fixtureStore.GetRun(prepared.Run.ID)
-	if err != nil || !ok || updated.Status != domain.RunCompleted {
-		t.Fatalf("resumed run=%#v ok=%v err=%v", updated, ok, err)
-	}
-	steps, err := fixtureStore.ListCollaborationSteps(prepared.Run.ID)
-	if err != nil || !hasStepRole(steps, "reviewer") || !hasStepRole(steps, "finalizer") {
-		t.Fatalf("resumed collaboration steps=%#v err=%v", steps, err)
-	}
-}
-
-func hasStepRole(steps []domain.CollaborationStep, role string) bool {
-	for _, step := range steps {
-		if step.Role == role {
-			return true
-		}
-	}
-	return false
 }
 
 func TestResumeFailurePolicyKeepsReplayOnlyRunRecoverable(t *testing.T) {
@@ -387,15 +330,10 @@ func resumeFailurePolicy(err error) (int, bool) {
 
 type resumeEntryProbe struct {
 	AgentRuntimeOperations
-	autonomous, collaboration int
+	autonomous int
 }
 
 func (p *resumeEntryProbe) ResumeRecoverableAutonomous(ctx context.Context, id, input string) (<-chan domain.RunEvent, <-chan error) {
 	p.autonomous++
 	return p.AgentRuntimeOperations.ResumeRecoverableAutonomous(ctx, id, input)
-}
-
-func (p *resumeEntryProbe) ResumeRecoverableCollaboration(ctx context.Context, id string) (<-chan domain.RunEvent, <-chan error) {
-	p.collaboration++
-	return p.AgentRuntimeOperations.ResumeRecoverableCollaboration(ctx, id)
 }

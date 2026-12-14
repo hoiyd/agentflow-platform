@@ -29,15 +29,6 @@ func (r *Runtime) failResumedStage(ctx context.Context, runID, stageID string, c
 	return nil
 }
 
-func (r *Runtime) waitForPlanApproval(run domain.Run, events chan<- domain.RunEvent) error {
-	waiting, err := r.transitionRun(run, domain.RunWaitingForUser, domain.EventRunWaitingForUser, "", map[string]any{"source": "plan_approval"})
-	if err != nil {
-		return err
-	}
-	events <- liveRunEvent(waiting)
-	return nil
-}
-
 func (r *Runtime) resumeAutonomousAfterTurn(ctx context.Context, run domain.Run, step domain.CollaborationStep, restored restoredRuntime, release func(), events chan<- domain.RunEvent) error {
 	steps, err := r.store.ListCollaborationSteps(run.ID)
 	if err != nil {
@@ -51,7 +42,7 @@ func (r *Runtime) resumeAutonomousAfterTurn(ctx context.Context, run domain.Run,
 			state.OutputChars += len(s.Output)
 		}
 	}
-	prepared := PreparedCollaborationRun{WorkerAgent: restored.agent, Run: run}
+	prepared := PreparedRun{Agent: restored.agent, Run: run}
 	release()
 	loopCtx := context.WithValue(ctx, resumedIterationKey{}, step.Iteration)
 	return r.runAutonomousFromState(loopCtx, prepared, firstAutonomousTask(steps), state, events)

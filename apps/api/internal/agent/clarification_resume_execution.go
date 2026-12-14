@@ -19,7 +19,7 @@ func (r *Runtime) resumeClarificationHumanInput(ctx, executionCtx context.Contex
 	if err != nil {
 		return err
 	}
-	prepared := PreparedCollaborationRun{WorkerAgent: restored.agent, Run: run}
+	prepared := PreparedRun{Agent: restored.agent, Run: run}
 	release()
 	return r.runAutonomousFromState(ctx, prepared, firstAutonomousTask(steps), rebuildAutonomousState(steps, step), events)
 }
@@ -50,9 +50,6 @@ func (r *Runtime) resumeClarificationTool(ctx, executionCtx context.Context, run
 			return err
 		}
 	}
-	if plan.restored.mode == ChatModeMultiAgent {
-		return r.waitForPlanApproval(run, events)
-	}
 	return r.resumeAutonomousAfterTurn(ctx, run, step, plan.restored, release, events)
 }
 
@@ -71,13 +68,6 @@ func (r *Runtime) restoreClarificationTurn(saved clarificationCheckpoint, record
 	request.TurnID = ""
 	request.Sink = r.runEventSink()
 	request.Catalog = restored.catalog
-	if request.Role == "planner" {
-		var err error
-		request.Catalog, err = r.clarificationCatalog(restored.catalog)
-		if err != nil {
-			return turn.Request{}, err
-		}
-	}
 	request.Continuation, _ = json.Marshal(saved.Continuation)
 	return request, nil
 }

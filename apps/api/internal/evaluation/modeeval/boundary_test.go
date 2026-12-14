@@ -11,7 +11,7 @@ import (
 // mode, candidate enumeration and loop-only limits are the declared bundle.
 func TestCommonBoundaryRejectsNonModeDrift(t *testing.T) {
 	base := domain.RuntimeSnapshot{Agent: domain.RuntimeAgentSnapshot{ID: "worker"}, Tools: []domain.RuntimeToolSnapshot{{Name: "file_read"}, {Name: "artifact_read", DefinitionRevision: "original"}}}
-	want := commonBoundary(&base, Dataset{Material: "fixed", Task: "report"}, Options{ApprovalPolicy: "approve"})
+	want := commonBoundary(&base, Dataset{Material: "fixed", Task: "report"})
 	for _, name := range []string{"tool", "embedding", "skills", "schema", "scope", "constraint", "agent", "model", "budget"} {
 		t.Run(name, func(t *testing.T) {
 			changed := base
@@ -36,7 +36,7 @@ func TestCommonBoundaryRejectsNonModeDrift(t *testing.T) {
 			case "budget":
 				changed.RunBudget = &domain.RuntimeRunBudget{MaxModelCalls: 1}
 			}
-			if got := commonBoundary(&changed, Dataset{Material: "fixed", Task: "report"}, Options{ApprovalPolicy: "approve"}); got == want {
+			if got := commonBoundary(&changed, Dataset{Material: "fixed", Task: "report"}); got == want {
 				t.Fatal("non-mode contract drift was ignored")
 			}
 		})
@@ -45,7 +45,7 @@ func TestCommonBoundaryRejectsNonModeDrift(t *testing.T) {
 	mode.Mode = "autonomous"
 	mode.CreatedAt = time.Now()
 	mode.AutonomousLimits = &domain.RuntimeLimitsSnapshot{MaxIterations: 2}
-	if commonBoundary(&mode, Dataset{Material: "fixed", Task: "report"}, Options{ApprovalPolicy: "approve"}) != want {
+	if commonBoundary(&mode, Dataset{Material: "fixed", Task: "report"}) != want {
 		t.Fatal("declared orchestration differences must not disable this dedicated experiment")
 	}
 }

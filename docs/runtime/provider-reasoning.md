@@ -64,7 +64,7 @@ these into separate durable `model.output_checkpoint` replacements for observers
 instead of persisting every incoming batch. Both are scoped to Run, Turn, optional Stage, and model-call
 identity. Chat uses a collapsed plain-text disclosure;
 reasoning never appends to the assistant answer. Non-streaming internal planning
-and routing calls do not produce these display events.
+calls do not produce these display events.
 The browser retains at most the latest 32 pending/live calls (512 KiB maximum
 text). Switching workspace views or execution-mode tabs, or selecting the already
 active Conversation in Recent runs, keeps the stream connection. Completed
@@ -74,7 +74,7 @@ Reconnect/reload during generation restores the latest committed safe prefix in
 the recovered-output area; newer checkpoints replace it. Completion restores
 the full saved copy beside the final answer. Terminal display states cannot be overwritten by late live batches, and a
 replayed text-free receiving fact does not erase newer live text.
-The existing header Stop action is available for active Runs in all three modes,
+The existing header Stop action is available for active Runs in both modes,
 so waiting for provider reasoning can be explicitly canceled without closing Chat.
 
 Sanitized display content is saved in ordinary Run events and returned as the
@@ -142,7 +142,7 @@ provider-specific execution branches.
 
 The strict local provider exercises actual serialized continuation, interleaved
 answer/Tool/reasoning frames, redaction, persistence/reload, failure, truncation, disconnect, and the
-Single/Multi/Autonomous publication boundaries through real Go composition and
+Single/Autonomous publication boundaries through real Go composition and
 disposable Postgres. It is compatibility evidence, not a live-model measurement.
 
 ```bash

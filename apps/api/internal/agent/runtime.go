@@ -44,7 +44,6 @@ type Runtime struct {
 	trace                 *eventpkg.Recorder
 	turnEngine            *turnpkg.Engine
 	contextSessions       turnContextSessions
-	routerMode            string
 	contextAssemblyConfig domain.ContextAssemblyConfig
 	contextCompactor      *contextcompaction.Compactor
 	compactionMu          sync.Mutex
@@ -128,7 +127,6 @@ type RuntimeOptions struct {
 	EmbeddingClient    provider.Client
 	ModelRoutes        *routing.Catalog
 	Tools              *tool.Manager
-	RouterMode         string
 	ContextAssembly    domain.ContextAssemblyConfig
 	Autonomous         AutonomousLimits
 	RunBudget          domain.RuntimeRunBudget
@@ -183,7 +181,6 @@ func NewRuntime(options RuntimeOptions) (*Runtime, error) {
 		modelRoutes:           options.ModelRoutes,
 		tools:                 options.Tools,
 		trace:                 tracepkg.NewRecorder(options.Store),
-		routerMode:            NormalizeRouterMode(options.RouterMode),
 		contextAssemblyConfig: contextassembly.NormalizeConfig(options.ContextAssembly),
 		contextCompactor:      contextcompaction.NewCompactor(options.Store),
 		autonomousLimits:      normalizeAutonomousLimits(options.Autonomous),
@@ -234,7 +231,7 @@ func (r *Runtime) PrepareChatRunWithContract(ctx context.Context, agentID string
 		return PreparedRun{}, err
 	}
 
-	prepared, err := r.prepareRun(ctx, ChatModeSingle, agent, nil, conversationID, contract)
+	prepared, err := r.prepareRun(ctx, ChatModeSingle, agent, conversationID, contract)
 	if err != nil {
 		return PreparedRun{}, err
 	}

@@ -30,7 +30,7 @@ and final citation/grounding resolution recheck it. Saved search previews are al
 checked before reuse; they still do not count as citation evidence. User OR groups, model labels
 and Chunk metadata cannot widen this constraint. Existing recency ranking is unchanged.
 
-Continue/Resume checks recorded sources against current documents before changing
+Resume checks recorded sources against current documents before changing
 Run state. Unavailable, replaced or newly ineligible evidence returns
 `knowledge_source_unavailable` (`409` at recovery admission, or an SSE error after
 streaming starts), without a model call or loss of the recovery point. Start a

@@ -15,11 +15,9 @@ import (
 
 type restoredRuntime struct {
 	mode            string
-	agent           domain.Agent
-	candidateAgents []domain.Agent
-	catalog         *tool.Catalog
 	modelConfigured bool
-	routerMode      string
+	agent           domain.Agent
+	catalog         *tool.Catalog
 }
 
 func restoreAgent(snapshot domain.RuntimeAgentSnapshot) domain.Agent {
@@ -28,7 +26,6 @@ func restoreAgent(snapshot domain.RuntimeAgentSnapshot) domain.Agent {
 		Name:             snapshot.Name,
 		Description:      snapshot.Description,
 		SystemPrompt:     snapshot.SystemPrompt,
-		RoutingHints:     cloneAgentRoutingHints(snapshot.RoutingHints),
 		Tools:            append([]string(nil), snapshot.Tools...),
 		Skills:           append([]string(nil), snapshot.Skills...),
 		SkillPolicies:    maps.Clone(snapshot.SkillPolicies),
@@ -51,11 +48,6 @@ func (r *Runtime) restoreRuntime(run domain.Run) (restoredRuntime, error) {
 	}
 	if _, err := r.currentRunAgent(run, snapshot.Agent.ID); err != nil {
 		return restoredRuntime{}, err
-	}
-	for _, candidate := range snapshot.CandidateAgents {
-		if _, err := r.currentRunAgent(run, candidate.ID); err != nil {
-			return restoredRuntime{}, err
-		}
 	}
 	snapshot.ContextAssembly = contextassembly.NormalizeConfig(snapshot.ContextAssembly)
 	current, err := r.currentCatalog(run.WorkspaceID)
@@ -94,13 +86,9 @@ func (r *Runtime) restoreRuntime(run domain.Run) (restoredRuntime, error) {
 	if err != nil {
 		return restoredRuntime{}, err
 	}
-	candidates := make([]domain.Agent, 0, len(snapshot.CandidateAgents))
-	for _, candidate := range snapshot.CandidateAgents {
-		candidates = append(candidates, restoreAgent(candidate))
-	}
 	return restoredRuntime{
-		mode: snapshot.Mode, agent: restoreAgent(snapshot.Agent), candidateAgents: candidates,
-		catalog: catalog, modelConfigured: modelRoutes.HasConfiguredClient(), routerMode: NormalizeRouterMode(snapshot.RouterMode),
+		mode: snapshot.Mode, agent: restoreAgent(snapshot.Agent),
+		catalog: catalog, modelConfigured: modelRoutes.HasConfiguredClient(),
 	}, nil
 }
 

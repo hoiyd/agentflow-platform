@@ -1,6 +1,7 @@
 package agent
 
 import (
+	"agentflow-platform/apps/api/internal/testsupport/fixturestore"
 	"errors"
 	"testing"
 
@@ -18,9 +19,8 @@ func TestRecoveryRejectsWithdrawnKnowledge(t *testing.T) {
 }
 
 func recoveryRejectsWithdrawnKnowledge(t *testing.T, locatorOnly bool) {
-	runtime, s, run := newStageRecoverableCollaboration(t)
+	runtime, s, run := newRecoverableLoop(t)
 	createCompletedStage(t, runtime, run, "planner", "agent_planner", "task", "plan")
-	createCompletedStage(t, runtime, run, "router", "agent_planner", "route", "agent_planner")
 	doc, chunks, err := rag.BuildDocument(domain.DocumentIngestRequest{WorkspaceID: run.WorkspaceID, Title: "Guide", Content: "ROLLBACK-42 recovery guide."})
 	if err != nil {
 		t.Fatal(err)
@@ -54,7 +54,7 @@ func recoveryRejectsWithdrawnKnowledge(t *testing.T, locatorOnly bool) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	events, errs := runtime.ResumeRecoverableCollaboration(t.Context(), run.ID)
+	events, errs := runtime.ResumeRecoverableAutonomous(t.Context(), run.ID, "")
 	for range events {
 	}
 	if err := <-errs; !errors.Is(err, eligibility.ErrSourceUnavailable) {
@@ -64,5 +64,45 @@ func recoveryRejectsWithdrawnKnowledge(t *testing.T, locatorOnly bool) {
 	current, _, _ := s.GetRun(run.ID)
 	if len(after) != len(before) || current.Status != domain.RunFailedRecoverable {
 		t.Fatal("rejected recovery mutated durable history or Run state")
+	}
+}
+
+func newRecoverableLoop(t *testing.T) (*Runtime, *fixturestore.Store, domain.Run) {
+	t.Helper()
+	fixtureStore := fixturestore.New()
+	conversation, err := fixtureStore.CreateConversation("recoverable loop")
+	if err != nil {
+		t.Fatal(err)
+	}
+	runtime := newRuntimeForTest(RuntimeOptions{Store: fixtureStore}, newHTTPFixtureClientForTest())
+	prepared, err := runtime.PrepareAutonomousRunWithContract(t.Context(), "agent_planner", conversation.ID, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	run, err := fixtureStore.UpdateRunStatus(prepared.Run.ID, domain.RunFailedRecoverable, "worker interrupted")
+	if err != nil {
+		t.Fatal(err)
+	}
+	return runtime, fixtureStore, run
+}
+
+func createCompletedStage(t *testing.T, runtime *Runtime, run domain.Run, role, agentID, input, output string) {
+	t.Helper()
+	step, err := runtime.store.CreateCollaborationStep(domain.CollaborationStep{
+		RunID: run.ID, ConversationID: run.ConversationID, Role: role, Iteration: 1, AgentID: agentID,
+		Status: domain.CollaborationStepRunning, Input: input,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := runtime.publishStage(t.Context(), step, domain.EventStageStarted); err != nil {
+		t.Fatal(err)
+	}
+	step, err = runtime.store.UpdateCollaborationStep(step.ID, domain.CollaborationStepCompleted, output, "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := runtime.publishStage(t.Context(), step, domain.EventStageCompleted); err != nil {
+		t.Fatal(err)
 	}
 }

@@ -54,36 +54,15 @@ for (const scenario of [
   });
 }
 
-for (const mode of ["Multi-agent", "Bounded loop"]) {
+for (const mode of ["Bounded loop"]) {
   test(`${mode}: staged calls use the same frozen usage contract`, async ({ page, request }) => {
     await page.goto("/workspace");
     await expect(page.getByText("API connected", { exact: true })).toBeVisible();
     await page.getByRole("button", { name: "New conversation", exact: true }).click();
-    if (mode === "Multi-agent") {
-      await page.getByRole("button", { name: "Direct Single agent", exact: true }).click();
-      await page.getByRole("button", { name: "New agent", exact: true }).click();
-      const dialog = page.getByRole("dialog", { name: "Create new agent" });
-      await dialog.getByLabel("Name", { exact: true }).fill("Usage fixture worker");
-      await dialog.getByRole("textbox", { name: "Description", exact: true }).fill("Explain model usage breakdown");
-      await dialog.getByRole("textbox", { name: "System prompt", exact: true }).fill("Explain usage briefly.");
-      await dialog.getByText("Routing signals", { exact: true }).click();
-      await dialog.getByRole("textbox", { name: "Capabilities", exact: true }).fill("usagefixture");
-      await dialog.getByRole("textbox", { name: "Example tasks", exact: true }).fill("usage-breakdown: explain usage briefly");
-      await dialog.getByLabel("Memory retrieval", { exact: true }).uncheck();
-      await dialog.getByLabel("Knowledge retrieval", { exact: true }).uncheck();
-      await dialog.getByRole("button", { name: "Create Agent", exact: true }).click();
-      await page.getByRole("button", { name: "OK", exact: true }).click();
-    } else {
-      await createWorkspaceChatAgent(page, await defaultWorkspaceID(page), "Loop usage fixture");
-    }
+    await createWorkspaceChatAgent(page, await defaultWorkspaceID(page), "Loop usage fixture");
     await page.getByRole("region", { name: "Chat mode", exact: true }).getByRole("button", { name: new RegExp(mode) }).click();
     await page.getByPlaceholder("Ask AgentFlow anything...").fill("usage-breakdown: explain usage briefly");
     await page.getByRole("button", { name: "Send message", exact: true }).click();
-    if (mode === "Multi-agent") {
-      await page.getByText("Routing requirements", { exact: true }).click();
-      await page.getByRole("textbox", { name: "Preferred capabilities", exact: true }).fill("usagefixture");
-      await page.getByRole("button", { name: "Approve & Continue" }).click();
-    }
     await expect(page.getByLabel("Task status: completed", { exact: true })).toBeVisible();
     const href = (await page.getByRole("link", { name: "View trace" }).getAttribute("href"))!;
     const response = await request.get(`http://127.0.0.1:18080/api/runs/${href.split("/").at(-1)}/replay`);

@@ -138,7 +138,7 @@ attributes above aligned with the Binding's declaration rather than inheriting
 attributes from default rules.
 
 The rule is an operator grant, not an approval supplied by a model or Skill.
-Bind the Tool in an Agent's existing Configure dialog. Single, Multi-Agent and
+Bind the Tool in an Agent's existing Configure dialog. Single and
 Autonomous use the same Binding. The operator controls the service grant and
 execution policy. Workspace owners, including OIDC users, can allow an already
 authorized Tool and bind it to their own Agent; they cannot raise the service
@@ -233,8 +233,8 @@ TEST_DATABASE_URL='<dedicated-test-postgres-url>' AGENTFLOW_SANDBOX_BROWSER_TEST
 ```
 
 It attaches `sandbox-command-browser-evidence.json`, but proves protocol and
-persistence, **not** a microVM's isolation. Backend HTTP integration covers all
-three modes; the CLI process fault harness covers creation/deletion failure,
+persistence, **not** a microVM's isolation. Backend HTTP integration covers both
+modes; the CLI process fault harness covers creation/deletion failure,
 timeout, output bounds, environment and restart ownership. Fault tests wait for
 markers written by the real create/exec process before expiring a test-controlled
 deadline or canceling execution; every wait is bounded. They separately assert

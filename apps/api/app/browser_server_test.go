@@ -107,7 +107,7 @@ func TestBrowserServer(t *testing.T) {
 	}
 	cfg.ModelRequestCaptureMode, cfg.ModelRetryMaxAttempts = "metadata_only", 1
 	cfg.ModelRequestsPerMinute, cfg.ModelTokensPerMinute = 0, 0
-	cfg.RouterMode, cfg.AutonomousMaxIterations = "query", 1
+	cfg.AutonomousMaxIterations = 1
 	cfg.AllowedOrigins = "http://127.0.0.1:13000"
 	cfg.AuthMode = "local"
 	cfg.SandboxEnabled = false

@@ -15,12 +15,11 @@ import (
 // missing or invalid receipts must not borrow a neighboring answer or Stage.
 func TestReplayKeepsRunFactsAcrossConversationTurns(t *testing.T) {
 	contract := loadResourceContract(t)
-	for _, mode := range []string{"single", "multi_agent", "autonomous"} {
+	for _, mode := range []string{"single", "autonomous"} {
 		t.Run(mode, func(t *testing.T) {
 			dependencies := completeHandlerDependencies(t)
 			storage := fullStoreForTest(t, dependencies)
-			agent, err := storage.CreateAgent(domain.Agent{Name: "Frozen persona", SystemPrompt: "Original instructions", Executor: domain.DefaultAgentExecutor,
-				RoutingHints: domain.AgentRoutingHints{Capabilities: []string{"task", "first", "second"}, TaskExamples: []string{"First task", "Second task"}}})
+			agent, err := storage.CreateAgent(domain.Agent{Name: "Frozen persona", SystemPrompt: "Original instructions", Executor: domain.DefaultAgentExecutor})
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -43,12 +42,6 @@ func TestReplayKeepsRunFactsAcrossConversationTurns(t *testing.T) {
 				}
 				run := items[0]
 				conversation = run.ConversationID
-				if mode == "multi_agent" {
-					response = performJSONRequest(t, routes, http.MethodPost, "/api/runs/"+run.ID+"/continue", `{"plan":"Execute the task."}`)
-					if response.Code != 200 || !strings.Contains(response.Body.String(), `"status":"completed"`) {
-						t.Fatalf("continue: %s", response.Body.String())
-					}
-				}
 				current, found, err := storage.GetRun(run.ID)
 				if err != nil || !found || current.Status != domain.RunCompleted {
 					t.Fatalf("Run did not complete: %+v %v; %s", current, err, response.Body.String())

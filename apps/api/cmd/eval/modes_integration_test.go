@@ -33,7 +33,6 @@ func TestModeAblationUsesRealModesAndRotatesTrials(t *testing.T) {
 			Verified       bool
 			RunID          string `json:"run_id"`
 			ConversationID string `json:"conversation_id"`
-			Approvals      []json.RawMessage
 			Replay         struct {
 				Steps    []struct{ Role string }
 				Messages []json.RawMessage
@@ -43,21 +42,21 @@ func TestModeAblationUsesRealModesAndRotatesTrials(t *testing.T) {
 		PhysicalRequests int `json:"physical_requests"`
 		Gate             struct{ Passed bool }
 	}
-	if err := json.Unmarshal(out.Bytes(), &report); err != nil || report.Schema != "orchestration-mode-eval-v1" || report.Axis != "orchestration_mode" || len(report.Samples) != 9 || !report.Gate.Passed {
+	if err := json.Unmarshal(out.Bytes(), &report); err != nil || report.Schema != "orchestration-mode-eval-v2" || report.Axis != "orchestration_mode" || len(report.Samples) != 6 || !report.Gate.Passed {
 		t.Fatalf("invalid evidence: %v %s", err, out.String())
 	}
 	seen := map[string]bool{}
-	want := []string{"single", "multi_agent", "autonomous", "multi_agent", "autonomous", "single", "autonomous", "single", "multi_agent"}
+	want := []string{"single", "autonomous", "autonomous", "single", "single", "autonomous"}
 	for i, sample := range report.Samples {
 		if sample.Mode != want[i] || !sample.Verified || sample.Status != "completed" || sample.RunID == "" || sample.ConversationID == "" || seen[sample.ConversationID] || len(sample.Replay.Messages) < 2 {
 			t.Fatalf("unverified or shared-state arm: %+v", sample)
 		}
 		seen[sample.ConversationID] = true
-		if sample.Mode == "multi_agent" && (len(sample.Approvals) != 1 || len(sample.Replay.Steps) != 5) {
-			t.Fatal("Multi must retain its real approval and five stages")
+		if sample.Mode == "autonomous" && len(sample.Replay.Steps) == 0 {
+			t.Fatal("Loop must retain its durable stages")
 		}
 	}
-	if len(report.Comparisons) != 6 || report.PhysicalRequests != int(requests.Load()) {
+	if len(report.Comparisons) != 3 || report.PhysicalRequests != int(requests.Load()) {
 		t.Fatal("missing pair or physical-request evidence")
 	}
 	for _, comparison := range report.Comparisons {
@@ -108,7 +107,7 @@ func TestModeAblationFailureOutcomesAreNotHidden(t *testing.T) {
 				}
 				Gate struct{ Passed bool }
 			}
-			if code == 2 || json.Unmarshal(out.Bytes(), &report) != nil || len(report.Samples) != 3 {
+			if code == 2 || json.Unmarshal(out.Bytes(), &report) != nil || len(report.Samples) != 2 {
 				t.Fatalf("failure lost its report: code=%d %s", code, stderr.String())
 			}
 			failed := 0
@@ -124,7 +123,7 @@ func TestModeAblationFailureOutcomesAreNotHidden(t *testing.T) {
 				t.Fatal("injected failure was silently accepted")
 			}
 			if scenario == "false_review" && !report.Samples[1].FalseAcceptance {
-				t.Fatal("Reviewer false acceptance must remain visible")
+				t.Fatal("Loop review false acceptance must remain visible")
 			}
 			if scenario == "cancellation" && report.Samples[0].Status != "canceled" {
 				t.Fatalf("cancellation must durably stop accepted work: %+v", report.Samples[0])
@@ -137,17 +136,15 @@ func TestModeAblationFailureOutcomesAreNotHidden(t *testing.T) {
 	}
 }
 
-func TestModeAblationApprovalAndSharedBudgetBoundaries(t *testing.T) {
-	for _, policy := range []string{"edit", "reject", "budget", "tokens"} {
+func TestModeAblationSharedBudgetBoundaries(t *testing.T) {
+	for _, policy := range []string{"budget", "tokens"} {
 		t.Run(policy, func(t *testing.T) {
 			args, requests, _ := modeFixture(t, "good")
 			args = append(args, "--trials", "1")
 			if policy == "budget" {
 				args = append(args, "--max-model-requests", "1")
-			} else if policy == "tokens" {
-				args = append(args, "--max-total-tokens", "60000")
 			} else {
-				args = append(args, "--approval-policy", policy)
+				args = append(args, "--max-total-tokens", "60000")
 			}
 			var out, stderr bytes.Buffer
 			if code := run(t.Context(), args, &out, &stderr); code == 2 {
@@ -161,33 +158,13 @@ func TestModeAblationApprovalAndSharedBudgetBoundaries(t *testing.T) {
 			}
 			var report struct {
 				Samples []struct {
-					Status    string
-					Approvals []struct {
-						Original  string `json:"original_hash"`
-						Submitted string `json:"submitted_hash"`
-					}
-					Replay struct {
-						Steps []struct{ Role, Output string }
-					}
+					Status string
 				}
 			}
-			if json.Unmarshal(out.Bytes(), &report) != nil || len(report.Samples) != 3 {
+			if json.Unmarshal(out.Bytes(), &report) != nil || len(report.Samples) != 2 {
 				t.Fatal("boundary lost planned arms")
 			}
-			multi := report.Samples[1]
-			if policy == "reject" && (multi.Status != "canceled" || len(multi.Replay.Steps) != 1) {
-				t.Fatal("rejected plan must never run a Worker")
-			}
-			if policy == "edit" {
-				a := multi.Approvals
-				if len(a) != 1 || a[0].Original == "" || a[0].Submitted == a[0].Original {
-					t.Fatal("edited plan hashes must differ")
-				}
-				if !strings.Contains(multi.Replay.Steps[0].Output, "Preserve the exact source quotation") {
-					t.Fatal("edit was not persisted through Continue")
-				}
-			}
-			if !strings.Contains(out.String(), `"`+map[string]string{"edit": "edit", "reject": "reject", "budget": "not_evaluated", "tokens": "not_evaluated"}[policy]+`"`) {
+			if report.Samples[1].Status != "not_evaluated" {
 				t.Fatalf("boundary action missing: %s", out.String())
 			}
 			retainModeEvidence(t, "orchestration-"+policy+".json", out.Bytes())
@@ -283,7 +260,7 @@ func modeFixture(t *testing.T, scenario string) ([]string, *atomic.Int32, <-chan
 		if scenario == "malformed" {
 			output = `{"cap":{"nested":"invalid"}}`
 		}
-		if scenario == "false_review" && (strings.Contains(system, "Worker collaboration") || strings.Contains(system, "Finalizer")) {
+		if scenario == "false_review" {
 			output = `{"record":"QX-17","region":"eu-north-1","cap":32,"state":"released","source":"brief.md","quote":"The current request cap is 64."}`
 		}
 		reason := "stop"
@@ -307,9 +284,9 @@ func modeFixture(t *testing.T, scenario string) ([]string, *atomic.Int32, <-chan
 			}
 			body, _ := json.Marshal(map[string]string{"decision": decision, "reason": "source checked", "question": "", "final_answer": output})
 			output = string(body)
-		} else if scenario == "false_review" && strings.Contains(system, "Reviewer") {
+		} else if scenario == "false_review" && strings.Contains(system, "Review stage") {
 			output = "Approved. All requested facts are correct."
-		} else if strings.Contains(system, "Planner collaboration") || strings.Contains(system, "Plan stage") {
+		} else if strings.Contains(system, "Plan stage") {
 			output = "Read source/brief.md; report current facts and exact quote."
 		}
 		completion := map[string]any{"model": "fixture-model", "choices": []any{map[string]any{"finish_reason": reason, "message": map[string]any{"role": "assistant", "content": output, "tool_calls": calls}}}, "usage": map[string]int{"prompt_tokens": 100, "completion_tokens": 20, "total_tokens": 120}}

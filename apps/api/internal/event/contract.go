@@ -8,7 +8,7 @@ import (
 )
 
 // ValidateLifecycle checks the durable ordering and pairing invariants shared
-// by Single, Multi-Agent, Autonomous, and Replay event streams.
+// by Single, Autonomous, and Replay event streams.
 func ValidateLifecycle(events []domain.RunEvent) error {
 	state, err := scanLifecycle(events)
 	if err != nil {

@@ -41,20 +41,6 @@ func (r *Runtime) resumeToolApproval(ctx context.Context, owner, workspace, runI
 	}
 	record := items[len(items)-1]
 	agent := restored.agent
-	if restored.mode == ChatModeMultiAgent {
-		steps, err := r.store.ListCollaborationSteps(runID)
-		if err != nil {
-			return err
-		}
-		for _, step := range steps {
-			if step.ID == record.StageID && step.AgentID != "" {
-				agent, ok = findAgentByID(restored.candidateAgents, step.AgentID)
-				if !ok {
-					return approval.ErrConflict
-				}
-			}
-		}
-	}
 	call := tool.ExecutionRequest{RunID: runID, StageID: record.StageID, TurnID: record.TurnID, CallID: record.ToolCallID, Tool: record.Tool, Arguments: record.Arguments, DefinitionRevision: record.DefinitionRevision, ArgumentsHash: record.ArgumentsHash}
 	if err = r.validateToolApproval(ctx, run, record, agent, call); err != nil {
 		return err
@@ -90,18 +76,6 @@ func (r *Runtime) resumeToolApproval(ctx context.Context, owner, workspace, runI
 	request := saved.Request
 	request.Agent = agent
 	request.Catalog = restored.catalog
-	if restored.mode == ChatModeMultiAgent {
-		request.Catalog, err = catalogForAgent(restored.catalog, agent)
-		if err != nil {
-			return err
-		}
-	}
-	if request.Role == "planner" {
-		request.Catalog, err = r.clarificationCatalog(restored.catalog)
-		if err != nil {
-			return err
-		}
-	}
 	request.Sink = r.runEventSink()
 	request.ApprovalID = id
 	request.Continuation, _ = json.Marshal(saved.Continuation)
@@ -166,27 +140,5 @@ func (r *Runtime) resumeToolApproval(ctx context.Context, owner, workspace, runI
 			return err
 		}
 	}
-	if restored.mode == ChatModeAutonomous {
-		return r.resumeAutonomousAfterTurn(ctx, run, step, restored, release, events)
-	}
-	if step.Role == "planner" {
-		return r.waitForPlanApproval(run, events)
-	}
-	steps, err = r.store.ListCollaborationSteps(runID)
-	if err != nil {
-		return err
-	}
-	planner, found := latestCompletedCollaborationStep(steps, "planner")
-	if !found {
-		return approval.ErrConflict
-	}
-	router, found := latestCompletedCollaborationStep(steps, "router")
-	if !found {
-		return approval.ErrConflict
-	}
-	reason, err := r.persistedSelectionReason(runID, router)
-	if err != nil {
-		return err
-	}
-	return r.runCollaborationTail(executionCtx, events, PreparedCollaborationRun{WorkerAgent: agent, Run: run}, restored.catalog, planner.Input, planner.Output, reason, steps)
+	return r.resumeAutonomousAfterTurn(ctx, run, step, restored, release, events)
 }

@@ -7,8 +7,7 @@ test("reviewed package changes require renewed approval without replacing frozen
   const workspace = await defaultWorkspaceID(page);
   const headers = { "X-Workspace-ID": workspace };
   const agent = await createWorkspaceChatAgent(page, workspace, "Reviewed report method", {
-    tools: ["calculator"], skills: ["auto-review"],
-    routing_hints: { capabilities: ["report-review"], task_examples: ["skill-policy-gate"], exclusions: [] }
+    tools: ["calculator"], skills: ["auto-review"]
   });
   const api = "http://127.0.0.1:18080";
   const control = async (action: string) => {
@@ -46,20 +45,22 @@ test("reviewed package changes require renewed approval without replacing frozen
     const accepted = await request.patch(`${api}/api/agents/${agent.id}`, { headers, data: { skills: ["auto-review"] } });
     expect(accepted.ok()).toBe(true);
     await page.getByRole("button", { name: "New conversation", exact: true }).click();
-    await page.getByRole("region", { name: "Chat mode" }).getByRole("button", { name: /Multi-agent/ }).click();
-    await page.getByPlaceholder("Ask AgentFlow anything...").fill("skill-policy-gate-auto: review a report with the updated method");
+    await page.getByRole("region", { name: "Chat mode" }).getByRole("button", { name: /Single agent/ }).click();
+    await page.getByRole("button", { name: /^Agent: / }).click();
+    await page.getByRole("option", { name: agent.name, exact: true }).click();
+    await page.getByPlaceholder("Ask AgentFlow anything...").fill("skill-policy-gate-auto: pause-for-audience before reviewing the updated method");
     await page.getByRole("button", { name: "Send message", exact: true }).click();
-    await expect(page.getByRole("button", { name: "Approve & Continue", exact: true })).toBeVisible();
+    await expect(page.getByLabel("Your answer", { exact: true })).toBeVisible();
     const paused = (await page.getByRole("link", { name: "View trace", exact: true }).getAttribute("href"))!.split("/").at(-1)!;
     const pausedReplay = await (await request.get(`${api}/api/runs/${paused}/replay`, { headers })).json();
 
+    expect(pausedReplay.runtime_snapshot.agent.id).toBe(agent.id);
     await control("revoke");
     const revoked = await request.patch(`${api}/api/agents/${agent.id}`, { headers, data: { skills: ["auto-review"] } });
     expect(revoked.status()).toBe(400);
     await page.reload();
-    await page.getByText("Routing requirements", { exact: true }).click();
-    await page.getByRole("textbox", { name: "Preferred capabilities", exact: true }).fill("report-review");
-    await page.getByRole("button", { name: "Approve & Continue", exact: true }).click();
+    await page.getByLabel("Your answer", { exact: true }).fill("Engineering leads");
+    await page.getByRole("button", { name: "Answer and continue", exact: true }).click();
     await expect(page.locator(".message.assistant").last()).toContainText("Review includes verified facts and open questions.");
     const continued = await (await request.get(`${api}/api/runs/${paused}/replay`, { headers })).json();
     expect(continued.runtime_snapshot).toEqual(pausedReplay.runtime_snapshot);
@@ -72,11 +73,11 @@ test("reviewed package changes require renewed approval without replacing frozen
         checks: [
           "real Skill execution", "changed package rejected", "saved binding preserved", "readiness UI",
           "approval reload", "revocation", "frozen Replay unchanged",
-          "paused Run reload/Continue after revocation uses frozen package"
+          "paused Run reload/Resume after revocation uses frozen package"
         ],
         limitations: [
           "deterministic provider", "canonical runtime-content hash, not whole-tree signature", "operator trust",
-          "Continue at plan approval, not arbitrary interrupted Single Resume"
+          "Resume from a bound clarification, not an arbitrary interruption"
         ]
       }, null, 2),
       contentType: "application/json"

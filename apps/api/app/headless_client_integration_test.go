@@ -66,7 +66,7 @@ func TestHeadlessClientProductionRunLifecycle(t *testing.T) {
 	cfg.EmbeddingBaseURL, cfg.EmbeddingModel, cfg.EmbeddingDimensions = remote.URL, "fixture-embedding", 1536
 	cfg.MemoryAdaptiveExtractionMode, cfg.ContextCompactionMode = "off", "off"
 	cfg.MCPConfigPath, cfg.MCPWorkspaceLocalOrigins, cfg.TrustedSkillDirectories, cfg.FilesystemRootsPath = "", "", "", ""
-	cfg.SandboxEnabled, cfg.RouterMode, cfg.AutonomousMaxIterations = false, "query", 1
+	cfg.SandboxEnabled, cfg.AutonomousMaxIterations = false, 1
 	cfg.ModelRequestsPerMinute, cfg.ModelTokensPerMinute, cfg.ModelRetryMaxAttempts = 0, 0, 1
 	cfg.ToolSchemaMode, cfg.ModelRequestCaptureMode = "eager", "metadata_only"
 	cfg.RunMaxModelCalls = 24
@@ -213,8 +213,7 @@ func TestHeadlessClientProductionRunLifecycle(t *testing.T) {
 			t.Fatalf("%s: %d %s", change.name, code, &info)
 		}
 	}
-	// Multi waits for explicit approval; the headless client never auto-continues.
-	request["mode"], request["completion_contract"] = "multi_agent", nil
+	request["mode"], request["completion_contract"], request["message"] = "single", nil, "clarification-gate: confirm audience"
 	writeHeadlessJSON(t, requestPath, request)
 	waitingPath := filepath.Join(root, "waiting.json")
 	if code, output, info := invoke("start", "--request", requestPath, "--output", waitingPath); code != 5 {
@@ -226,7 +225,7 @@ func TestHeadlessClientProductionRunLifecycle(t *testing.T) {
 		t.Fatal(err)
 	}
 	if waiting.Replay.Run.Status != "waiting_for_user" {
-		t.Fatal("approval was not retained")
+		t.Fatal("clarification was not retained")
 	}
 	if code, output, info := invoke("cancel", "--run", waiting.Replay.Run.Id); code != 0 || !strings.Contains(output, `"status":"canceled"`) {
 		t.Fatalf("cancel: %d %s %s", code, output, info)
@@ -341,7 +340,7 @@ func TestHeadlessClientProductionRunLifecycle(t *testing.T) {
 	}
 	fileBytes, _ := os.ReadFile(fileEvidence)
 	loopBytes, _ := os.ReadFile(loopPath)
-	writeHeadlessJSON(t, filepath.Join(dir, "headless-client-evidence.json"), map[string]any{"schema": "headless-client-gate-v1", "command": "scripts/agentflow.sh start --workspace <owned-id> --request <same-request.json> --output <new-evidence.json>", "request": json.RawMessage(successfulInput), "file_request": fileRequest, "file_report": json.RawMessage(fileBytes), "successful_report": report, "loop_report": json.RawMessage(loopBytes), "waiting_run": waiting.Replay.Run.Id, "canceled_run": submission.Receipt.RunID, "verification_failure": failed, "checks": []string{"production OIDC session and Workspace enforcement", "real filesystem write/patch/read and Skill", "Single/Bounded loop accepted structured results and Multi approval pause", "durable observation/reload and application restart", "approval not auto-granted", "detach and admission rejection", "real SIGINT leaves server Run active", "explicit running cancellation", "failed verification retains evidence"}, "limitations": []string{"synthetic provider, no live model quality", "automatic reconnect transport faults covered separately; restart preserves completed evidence, not automatic active execution takeover"}})
+	writeHeadlessJSON(t, filepath.Join(dir, "headless-client-evidence.json"), map[string]any{"schema": "headless-client-gate-v1", "command": "scripts/agentflow.sh start --workspace <owned-id> --request <same-request.json> --output <new-evidence.json>", "request": json.RawMessage(successfulInput), "file_request": fileRequest, "file_report": json.RawMessage(fileBytes), "successful_report": report, "loop_report": json.RawMessage(loopBytes), "waiting_run": waiting.Replay.Run.Id, "canceled_run": submission.Receipt.RunID, "verification_failure": failed, "checks": []string{"production OIDC session and Workspace enforcement", "real filesystem write/patch/read and Skill", "Single/Bounded loop accepted structured results and Single clarification pause", "durable observation/reload and application restart", "clarification not auto-answered", "detach and admission rejection", "real SIGINT leaves server Run active", "explicit running cancellation", "failed verification retains evidence"}, "limitations": []string{"synthetic provider, no live model quality", "automatic reconnect transport faults covered separately; restart preserves completed evidence, not automatic active execution takeover"}})
 }
 
 func headlessFilesystemConfig(t *testing.T, cfg *config.Config, root, workspace string, storage *store.PostgresStore) {

@@ -22,7 +22,7 @@ import (
 )
 
 func TestTrustedSkillProgressiveContextAcrossModes(t *testing.T) {
-	for _, mode := range []string{"single", "single_explicit", "single_explicit_only", "single_failed_read", "multi_agent", "autonomous"} {
+	for _, mode := range []string{"single", "single_explicit", "single_explicit_only", "single_failed_read", "autonomous"} {
 		t.Run(mode, func(t *testing.T) {
 			dir := filepath.Join(t.TempDir(), "runtime-method")
 			if err := os.MkdirAll(filepath.Join(dir, "references"), 0700); err != nil {
@@ -132,7 +132,7 @@ func TestTrustedSkillProgressiveContextAcrossModes(t *testing.T) {
 			if mode == "single_explicit_only" {
 				client.SetRequestRecorder(capture.NewRecorder(storage, capture.Options{Mode: domain.ModelRequestCaptureMetadata}))
 			}
-			dependencies.AgentRuntime = newRuntimeForTest(agentpkg.RuntimeOptions{Store: storage, Skills: catalog, RouterMode: agentpkg.RouterModeQuery, Autonomous: agentpkg.AutonomousLimits{MaxIterations: 1}, RunBudget: domain.RuntimeRunBudget{MaxModelCalls: 16, MaxToolCalls: 4, MaxRuntimeMS: 20000}}, client)
+			dependencies.AgentRuntime = newRuntimeForTest(agentpkg.RuntimeOptions{Store: storage, Skills: catalog, Autonomous: agentpkg.AutonomousLimits{MaxIterations: 1}, RunBudget: domain.RuntimeRunBudget{MaxModelCalls: 16, MaxToolCalls: 4, MaxRuntimeMS: 20000}}, client)
 			handler, err := NewHandler(dependencies)
 			if err != nil {
 				t.Fatal(err)

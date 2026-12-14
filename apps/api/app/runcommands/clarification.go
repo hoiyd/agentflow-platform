@@ -29,6 +29,9 @@ func (c Commands) ResumeClarification(ctx context.Context, scope Scope, runID, i
 	if !ok {
 		return commandError(Missing, store.ErrNotFound("run"))
 	}
+	if run.IsRetiredMultiAgent() {
+		return commandError(Conflict, ErrRetiredMode)
+	}
 	if run.Status != domain.RunWaitingForUser && run.Status != domain.RunFailedRecoverable {
 		return commandError(Conflict, clarification.ErrConflict)
 	}

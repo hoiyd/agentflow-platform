@@ -22,7 +22,7 @@ trade-offs; [terms](terms.md) defines Run, Stage, Turn, and Snapshot.
 | --- | --- |
 | Composition, lifecycle and dependency injection | [`app/`](../../apps/api/app), [`cmd/server/`](../../apps/api/cmd/server) |
 | Headless HTTP/SSE consumer (no Runtime/Store dependency) | [`cmd/agentflow/`](../../apps/api/cmd/agentflow), [`internal/runclient/`](../../apps/api/internal/runclient) |
-| Start/Continue/Resume and final completion | [`app/runcommands/`](../../apps/api/app/runcommands), [`app/runcompletion/`](../../apps/api/app/runcompletion) |
+| Start/Resume and final completion | [`app/runcommands/`](../../apps/api/app/runcommands), [`app/runcompletion/`](../../apps/api/app/runcompletion) |
 | HTTP/SSE and scoped service interfaces | [`internal/httpapi/`](../../apps/api/internal/httpapi) |
 | Mode orchestration, Turn Engine, model/Tool rounds | [`agent/`](../../apps/api/internal/agent), [`agent/turn/`](../../apps/api/internal/agent/turn), [`agent/toolloop/`](../../apps/api/internal/agent/toolloop) |
 | Provider-neutral contracts, routing, request controls, Capture | [`inference/`](../../apps/api/internal/inference) |
@@ -101,7 +101,7 @@ flowchart TD
     accDescr: Authorized admission enters shared model and Tool rounds, then persists the completion outcome independently of browser delivery.
     HTTP["HTTP request"] --> Scope["Identity and Workspace authorization"]
     Scope --> Commands["runcommands<br/>Admission and Conversation writer"]
-    Commands --> Mode["Single / Multi / Loop orchestration"]
+    Commands --> Mode["Single / Loop orchestration"]
     Mode --> Turn["Shared Turn Engine<br/>Context, model and guarded Tool rounds"]
     Turn -->|Final candidate| Completion["runcompletion<br/>Citations, persistence and Completion Gate"]
     Completion --> Durable["Durable outcome and Replay evidence"]

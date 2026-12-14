@@ -60,8 +60,6 @@ examples; exact request content follows the existing opt-in capture policy.
 
 - Single applies the contract to its Tool rounds and final answer. Tools still
   have their own argument/result contracts; observations are not report objects.
-- Multi-Agent constrains only Finalizer; Planner, Router, Worker and Reviewer
-  keep their existing protocols.
 - Bounded Loop constrains a tool-free, checkpointed Final Stage after Decide.
   This is one normal budgeted generation, not an automatic format-repair loop.
 - Resume uses the persisted Run's frozen contract and route descriptor, never a

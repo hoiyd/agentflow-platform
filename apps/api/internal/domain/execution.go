@@ -15,6 +15,12 @@ const (
 	RunCanceled          RunStatus = "canceled"
 )
 
+const RetiredMultiAgentMode = "multi_agent"
+
+func (r Run) IsRetiredMultiAgent() bool {
+	return r.Mode == RetiredMultiAgentMode || r.RuntimeSnapshot != nil && r.RuntimeSnapshot.Mode == RetiredMultiAgentMode
+}
+
 type Run struct {
 	// Mode is read metadata derived from RuntimeSnapshot, never a separate
 	// persisted setting or a mode inferred from the current Stage list.
@@ -83,10 +89,6 @@ type ChatRequest struct {
 	// CompletionContract explicitly enables Verification for the new Run.
 	// Omitting it leaves verification_status=not_required in every mode.
 	CompletionContract *CompletionContract `json:"completion_contract,omitempty"`
-}
-
-type ContinueRunRequest struct {
-	Plan string `json:"plan"`
 }
 
 type ResumeRunRequest struct {

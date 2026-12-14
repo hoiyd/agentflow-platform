@@ -47,7 +47,7 @@ because execution was admitted.
 The ledger classifies in-Run model work as:
 
 - `primary`: normal Agent stages, tool selection, revision, and final response;
-- `router`: LLM-backed agent routing;
+- `router`: historical Agent routing entries only;
 - `compaction`: hard preflight Context Compaction required by the active Turn.
 
 Soft post-completion compaction, asynchronous Memory synchronization, conversation

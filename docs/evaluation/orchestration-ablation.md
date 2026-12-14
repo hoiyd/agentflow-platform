@@ -1,9 +1,8 @@
 # Orchestration Mode Ablation
 
-`eval modes` measures whether Single, Multi-Agent or bounded Loop is worth its
-extra orchestration on one sourced-report task. It runs the production application,
-HTTP commands, scoped `file_read`, and Postgres persistence, not three prompt-only
-simulations. It does not change [Run Comparison eligibility](evidence-comparison.md#comparability).
+`eval modes` compares Single and bounded Loop on one sourced-report task through
+production HTTP commands, scoped `file_read` and Postgres persistence.
+It does not change [Run Comparison eligibility](evidence-comparison.md#comparability).
 
 ## Controlled Task
 
@@ -16,11 +15,9 @@ The sensor checks the persisted assistant answer, authorized file-read receipt
 and source hash, rejects extra output fields, then verifies that the source file
 has not changed.
 
-Only orchestration is the declared experiment axis: `single`, `multi_agent`,
-`autonomous`. Mode prompts, stage sequence, built-in control-tool availability,
-approval and Loop limits form that bundle; final model requests are **not**
-identical. The evaluator compares the remaining frozen Runtime Snapshot and
-actual Worker identity before emitting deltas. Model, sampling, Agent, Tool
+Only orchestration varies: `single` versus `autonomous`. Prompts, stage order,
+control tools and Loop limits differ. Before emitting deltas the evaluator
+checks the shared frozen configuration. Model, sampling, Agent, Tool
 definition, material or budget drift disables comparison.
 
 Memory/Knowledge start empty; auxiliary-stage embedding calls use a local fixed
@@ -37,7 +34,7 @@ go run ./cmd/eval modes --live \
   --database-url "$TEST_DATABASE_URL" \
   --base-url https://your-model-endpoint.example/v1 --model YOUR_MODEL \
   --credential-env OPENAI_API_KEY \
-  --trials 3 --approval-policy approve \
+  --trials 3 \
   --max-model-requests 60 --max-total-tokens 180000 \
   --sample-max-model-calls 16 --sample-max-tokens 20000 \
   --timeout 60s --suite-timeout 5m --enforce > mode-report.json
@@ -52,10 +49,7 @@ Temporary materials are also removed. Keep the JSON report before exiting;
 its synthetic inputs, configuration, Git revision, Run IDs and Replays are the
 retained evidence. Credential values and the database URL are not report fields.
 
-Multi always uses its real plan-approval endpoint. `approve` submits the generated
-plan unchanged; `edit` appends the dataset's fixed instruction; `reject` cancels
-the Run. Original/submitted plan hashes and the action are retained. Approval
-does not grant file-write authority. Mode order rotates with each trial.
+Mode order rotates with each trial.
 
 ## Budgets and Results
 
@@ -73,10 +67,10 @@ The report separates:
 - `verified`, missing/incorrect facts, source evidence and constraint violations
   from the Runtime's completion status. `reviewed_but_unverified` means a completed
   answer failed the independent sensor despite a completed Review stage; it is
-  not a semantic interpretation of the Reviewer's prose.
+  not a semantic interpretation of the Loop Review stage's prose.
 - Ledger logical model/Tool calls, admitted physical model attempts, tokens and
   nullable cost. No price table means unknown cost, not free execution.
-- Active execution, automated approval wait and wall time; stage durations,
+- Active execution and wall time; stage durations,
   iterations, exact repeated Act outputs (`no_progress_iterations`) and stop
   reason. Stage durations are persisted stage lifetimes, not pure GPU time.
 
@@ -99,8 +93,8 @@ go test ./cmd/eval ./internal/evaluation/modeeval \
 ```
 
 Only provider transport is stubbed. The focused gate covers three rotated trials,
-fact omission, malformed output, missing read receipts, Reviewer false acceptance,
-repeated iterations, approval edit/rejection, provider outage/timeout, cancellation,
+fact omission, malformed output, missing read receipts, a review followed by an unverified answer,
+repeated iterations, provider outage/timeout, cancellation,
 per-Run and shared budgets. Pure report-contract checks retain recoverable
 outcomes and suppress misleading deltas. These are functional fixture results,
 not live quality measurements or a new process-kill/Resume drill; use the existing

@@ -6,7 +6,7 @@ import {
 import { requestChatEventStream, runStatusValue } from "./run-stream.ts";
 import { normalizeRunProjection, normalizeRunReplay, normalizeRunUsageLedger } from "./run-replay-normalization.ts";
 import type {
-  AgentConfigInput, AgentInfo, AgentRoutingRequirements, APIHealth, ChatEvent, ChatRequest,
+  AgentConfigInput, AgentInfo, APIHealth, ChatEvent, ChatRequest,
   CollaborationStepInfo, ContractSchemas, Conversation, Message,
   ModelRequestDebugResponse, OperatorAttentionItem, RunInfo, RunProjectionSnapshot,
   RunReplay, RunUsageLedger, TaskState, TaskStatePatch, TaskStateRevision, ToolEffect,
@@ -14,7 +14,7 @@ import type {
 } from "./api-types.ts";
 
 export type {
-  AgentConfigInput, AgentInfo, AgentRoutingRequirements, APIHealth, ChatEvent, ChatMode, ChatRequest,
+  AgentConfigInput, AgentInfo, APIHealth, ChatEvent, ChatMode, ChatRequest,
   CollaborationStepInfo, Conversation, Message, ModelRequestCapture,
   ModelRequestDebugResponse, ModelRequestEnvelope, OperatorAttentionItem, RecoveryAction,
   RecoveryEvidence, RecoverySummary, RunEvent, RunInfo, RunProjectionSnapshot, RunReplay,
@@ -140,21 +140,6 @@ export async function streamChat(
   );
 }
 
-export async function continueRun(
-  input: { run_id: string; plan: string; routing_requirements?: AgentRoutingRequirements },
-  onEvent: (event: ChatEvent) => void,
-  signal?: AbortSignal
-) {
-  const body: ContractSchemas["ContinueRunRequest"] = {
-    plan: input.plan,
-    routing_requirements: input.routing_requirements
-  };
-  return requestChatEventStream(
-    `/api/runs/${input.run_id}/continue`, jsonRequest("POST", body, signal),
-    { errorMessage: "Continue request failed" }, onEvent
-  );
-}
-
 export async function resumeRun(
   input: { run_id: string; user_input: string },
   onEvent: (event: ChatEvent) => void,
@@ -221,11 +206,6 @@ export async function archiveAgent(agentId: string): Promise<void> {
 function normalizeAgentInfo(agent: AgentInfo): AgentInfo {
   return {
     ...agent,
-    routing_hints: {
-      capabilities: agent.routing_hints?.capabilities ?? [],
-      task_examples: agent.routing_hints?.task_examples ?? [],
-      exclusions: agent.routing_hints?.exclusions ?? []
-    },
     tools: Array.isArray(agent.tools) ? agent.tools : [],
     skills: Array.isArray(agent.skills) ? agent.skills : [],
     memory_enabled: agent.memory_enabled ?? true,

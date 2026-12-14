@@ -46,29 +46,20 @@ type turnContextSessions struct {
 }
 
 func (s turnContextSessions) withSession(ctx context.Context, request turn.Request, snapshot *domain.RuntimeSnapshot) (context.Context, *domain.ContextCompaction) {
-	isolated := request.Context.Isolated
-	history := request.History
-	if isolated {
-		history = nil
-	}
 	var compaction *domain.ContextCompaction
-	if !isolated && snapshot.ContextAssembly.CompactionMode != contextassembly.CompactionModeOff {
+	if snapshot.ContextAssembly.CompactionMode != contextassembly.CompactionModeOff {
 		if latest, ok, loadErr := s.store.GetLatestContextCompaction(request.ConversationID); loadErr == nil && ok {
 			compaction = &latest
 		}
-	}
-	var historySearch []domain.RetrievedSessionHistory
-	if !isolated {
-		historySearch = s.retrieveSessionHistory(ctx, request.RunID, request.ConversationID, request.Input)
 	}
 	session := contextassembly.Session{
 		ProjectGuidance: snapshot.ProjectGuidance,
 		AgentID:         request.Agent.ID,
 		Config:          snapshot.ContextAssembly, Sink: request.Sink,
-		History: history, CurrentInput: request.Input,
+		History: request.History, CurrentInput: request.Input,
 		SkillInput: request.SkillInput,
 		Memories:   request.Context.Memories, Knowledge: request.Context.Chunks,
-		HistorySearch: historySearch,
+		HistorySearch: s.retrieveSessionHistory(ctx, request.RunID, request.ConversationID, request.Input),
 		Compaction:    compaction,
 	}
 	if snapshot.ProjectGuidance != nil {
@@ -83,12 +74,12 @@ func (s turnContextSessions) withSession(ctx context.Context, request turn.Reque
 			return validateProjectGuidance(ctx, s.guidance, run)
 		}
 	}
-	if !isolated && s.steering != nil {
+	if s.steering != nil {
 		session.LoadSteering = func() ([]domain.RunInput, error) {
 			return s.steering.ConsumeSteering(ctx, request.RunID, request.StepID, request.TurnID)
 		}
 	}
-	if request.Role != "planner" && (len(request.Agent.Skills) > 0 || strings.HasPrefix(strings.TrimSpace(request.SkillInput), "/skill:")) {
+	if len(request.Agent.Skills) > 0 || strings.HasPrefix(strings.TrimSpace(request.SkillInput), "/skill:") {
 		if bound, err := skill.Bound(snapshot, request.Agent.ID); err == nil {
 			for _, item := range bound {
 				session.Skills = append(session.Skills, skill.Metadata(item))
@@ -96,7 +87,7 @@ func (s turnContextSessions) withSession(ctx context.Context, request turn.Reque
 		}
 		session.LoadSkills = func() ([]domain.SkillSnapshot, error) { return s.skills.Active(ctx, snapshot) }
 	}
-	if !isolated && s.taskState != nil {
+	if s.taskState != nil {
 		session.LoadTaskState = func() (domain.TaskState, bool, error) {
 			return s.taskState.Get(request.ConversationID)
 		}

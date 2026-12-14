@@ -24,8 +24,8 @@ assumed correct because generation finished. Adapt the
 [structured-output example](../../examples/structured-output/report-request.json)
 for tasks that do not need filesystem Tools.
 
-`--request` is an existing OpenAPI `ChatRequest`, bounded to 2 MiB. It accepts all
-three modes, Agent/Conversation identity, read-only planning, Knowledge filters
+`--request` is an existing OpenAPI `ChatRequest`, bounded to 2 MiB. It accepts both
+modes, Agent/Conversation identity, read-only planning, Knowledge filters
 and Completion Contracts without maintaining a parallel request format. Optional
 [`project_context`](../context/project-instructions.md) selects path-scoped project instructions;
 it does not grant file access or Tools.
@@ -41,7 +41,7 @@ bash scripts/agentflow.sh cancel --run <run-id>
 and canonical request SHA-256. Neither Ctrl-C nor the total `--deadline` (default
 `5m`) cancels execution. `cancel` sends one explicit API command; its success
 acknowledges the command and can still show `canceling`. Observe for the terminal
-state. There is no automatic approval, Continue, Resume, answer repair or Run retry.
+state. There is no automatic approval, Resume, answer repair or Run retry.
 Use the workbench for human decisions/recovery, then observe the same Run again.
 
 ## Existing Identity
@@ -146,7 +146,7 @@ go test ./internal/runclient -count=1
 
 The first gate builds the CLI and exercises production composition, signed OIDC
 configuration/session authorization, real filesystem/Skill/Calculator Bindings,
-Postgres, Single/Loop strict output, Multi approval pause and failed Verification. It also checks
+Postgres, Single/Loop strict output, failed Verification. It also checks
 detached execution, capacity rejection, SIGINT versus explicit running Cancel,
 approval pause and a new application instance reading the same durable Run.
 `headless-client-evidence.json` retains fixed synthetic inputs, command, identities,

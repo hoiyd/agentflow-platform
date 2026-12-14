@@ -92,7 +92,6 @@ func TestRAG035RejectsSaturatedLexicalCandidatesAcrossAllPaths(t *testing.T) {
 	}{
 		{name: "http"},
 		{name: "single", mode: "single"},
-		{name: "multi", mode: "multi_agent"},
 		{name: "loop", mode: "autonomous"},
 	}
 	for _, path := range paths {
@@ -332,12 +331,6 @@ func (f *pipelineRegressionFixture) runModeAndReplay(t *testing.T, query, mode s
 	runs, err := f.store.ListRunsByWorkspace(pipelineRegressionWorkspace)
 	if err != nil || len(runs) != 1 {
 		t.Fatalf("list %s runs: runs=%#v err=%v", mode, runs, err)
-	}
-	if mode == "multi_agent" {
-		continued := f.request(t, http.MethodPost, "/api/runs/"+runs[0].ID+"/continue", `{"plan":"Inspect the requested recovery procedure and review the result."}`)
-		if continued.Code != http.StatusOK || !strings.Contains(continued.Body.String(), "event: done") {
-			t.Fatalf("continue multi-agent run: status=%d body=%s", continued.Code, continued.Body.String())
-		}
 	}
 	replay := f.request(t, http.MethodGet, "/api/runs/"+runs[0].ID+"/replay", "")
 	if replay.Code != http.StatusOK {

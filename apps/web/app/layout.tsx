@@ -32,8 +32,6 @@ import "./styles/workbench/mcp-connections.css";
 import "./styles/workbench/memory.css";
 import "./styles/collaboration/panel.css";
 import "./styles/collaboration/autonomous.css";
-import "./styles/collaboration/dag.css";
-import "./styles/collaboration/plan-steps.css";
 import "./styles/workbench/replay.css";
 import "./styles/workbench/trace-detail.css";
 import "./styles/workbench/evidence-comparison.css";

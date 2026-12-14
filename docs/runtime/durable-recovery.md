@@ -111,7 +111,7 @@ Normal and resumed execution share Stage settlement. Persistence failures are
 returned alongside the execution error; cancellation still records a terminal
 checkpoint, while clarification and Tool-approval waits leave the Stage open.
 
-Missing, changed or unavailable frozen Tool definitions reject Continue/Resume
+Missing, changed or unavailable frozen Tool definitions reject Resume
 with `runtime_snapshot_unavailable` as a conflict, including SSE error payloads.
 The pre-execution rejection preserves the waiting/recovery point. MCP definition
 hashes also bind the negotiated protocol and remote input/output schemas; see
@@ -181,9 +181,8 @@ It is a read model, not a persisted recovery state or a replacement
 for those source records. Healthy queued, running, and completed Runs omit it.
 
 The summary contains one current reason, bounded supporting evidence, partial
-output references, and actions with explicit availability. Multi-Agent Resume
-reuses completed Stages and reruns only the first interrupted boundary. Failed
-and canceled Runs do not expose Resume. Missing Verification Evidence is
+output references, and actions with explicit availability. Failed, canceled
+and retired-mode Runs do not expose Resume. Missing Verification Evidence is
 reported as the reason that its review action is unavailable.
 
 An unresolved `needs_reconciliation` or `reconciling` Tool Effect takes
@@ -220,13 +219,9 @@ returns an error.
 
 - Postgres implements the repair, checkpoint, and Tool Effect
   contracts.
-- Ordinary `failed_recoverable` Resume supports Multi-Agent and Autonomous Runs
-  at their existing durable Stage boundaries. Single resumes only a bound
-  clarification continuation; it does not restart an arbitrary interrupted Turn.
-  Multi-Agent plan approval continues through Continue, not ordinary Resume.
-  Continue and Resume share Worker/Reviewer/Finalizer inputs and ordering.
-  Resume uses the persisted selected Worker and typed selection reason; older
-  records without that evidence omit the reason rather than rerouting.
+- Ordinary `failed_recoverable` Resume supports Autonomous Runs at durable
+  Stage boundaries. Single resumes only bound Clarification or Tool approval
+  continuations; it does not restart an arbitrary interrupted Turn.
 - The checkpoint provider captures AgentFlow internal state. Explicit
   [report-file compensation](../tools/file-undo.md) is separate; arbitrary
   external API/database compensation handlers are not implemented.

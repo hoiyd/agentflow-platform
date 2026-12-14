@@ -7,10 +7,10 @@ comparisons across Runs or code revisions.
 
 | Evidence | Entry point | Scope |
 | --- | --- | --- |
-| Context, RAG, routing, and Tool quality | [`cmd/eval`](../../apps/api/cmd/eval/main.go), [offline evaluation](offline-evaluation.md) | Versioned datasets, explicit gates, and opt-in budgeted live checks. |
+| Context, RAG, and Tool quality | [`cmd/eval`](../../apps/api/cmd/eval/main.go), [offline evaluation](offline-evaluation.md) | Versioned datasets, explicit gates, and opt-in budgeted live checks. |
 | Reviewed historical failures | [`eval failures`](failure-corpus.md) | Metadata-only candidates, human promotion and existing owned Go regressions; missing/skipped evidence cannot pass. |
 | Generated summary fidelity and task continuation | [`eval context-live`](live-compaction.md) | Shared-budget full-history/compaction experiment; fixed typed facts, source-backed outcome and separate compaction costs. |
-| Single/Multi/Loop task trade-offs | [`eval modes`](orchestration-ablation.md) | Same sourced task, real Runtime/Tool/Postgres, shared budgets and independent outcome sensors. |
+| Single/Loop task trade-offs | [`eval modes`](orchestration-ablation.md) | Same sourced task, real Runtime/Tool/Postgres, shared budgets and independent outcome sensors. |
 | File/Skill task rollout | [`eval tool --profile file_skill`](file-skill-tasks.md) | Independent method/no-method Runs, actual file and read-back evidence, selection/safety/cost gates. |
 | Knowledge Tool rollout | [`eval tool --profile knowledge`](tool-task-evaluations.md#knowledge-tool-gate) | Search/read/citation provenance, unnecessary Tool use, and no-match abstention. |
 | Current Knowledge index | `/evaluations/retrieval`, [RAG dataset](rag-golden-dataset.md) | On-demand Golden Dataset check against the indexed corpus and configured retrieval pipeline. |

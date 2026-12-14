@@ -57,8 +57,7 @@ The compact **Invoke skill** selector adds `/skill:name` to the task. An explici
 invocation such as `/skill:<skill-name> Explain the release procedure`
 loads the bound method on the first model request. Without that prefix, the
 model sees automatically invocable bound metadata and can select a relevant method with `skill_load`.
-Multi Workers and Loop Act stages use the same tools; there is no separate
-Skills dashboard or Agent-editing surface in those modes.
+Loop Act stages use the same tools. Configure the Agent in Single mode.
 
 Example methods can have different dependencies (replace package placeholders):
 
@@ -193,8 +192,7 @@ current-version Runs without Skills remain unchanged and do not gain live Skills
 on Resume.
 
 Unbound/wrong-scope calls and missing dependencies fail without granting access;
-Store/event failure cannot count as successful activation. Internal Planner or
-Worker text is not explicit user intent. The
+Store/event failure cannot count as successful activation. Internal stage text is not explicit user intent. The
 [invocation contract](skill-invocation.md) owns explicit-only restrictions and
 readiness diagnostics; [task evaluation](../evaluation/tool-task-evaluations.md)
 measures benefit separately from loading correctness.
@@ -217,7 +215,7 @@ local model fixture. The Postgres check requires a dedicated `TEST_DATABASE_URL`
 with CREATEDB privileges; absence means skipped, not persistence evidence.
 
 The focused browser gate traverses Next.js, the real Go runtime and disposable
-Postgres for Single, Multi and Loop, including persisted Skill evidence, event
+Postgres for Single and Loop, including persisted Skill evidence, event
 navigation and page reload. With `TEST_DATABASE_URL` configured, run from the root:
 
 ```bash

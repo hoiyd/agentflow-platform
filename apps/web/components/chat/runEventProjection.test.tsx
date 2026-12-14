@@ -8,7 +8,7 @@ it("shows structured stream error identity without requiring raw server details"
   const handler = createRunEventHandler({
     assistantDraftId: "draft", defaultVerificationStatus: "not_required", fallbackAgentId: "", fallbackRunId: "run-1",
     setAutonomousProgress: vi.fn(), setCollaborationSteps: vi.fn(), setError,
-    setMessages: vi.fn(), setPlanDraft: vi.fn(), setRunState: vi.fn()
+    setMessages: vi.fn(), setRunState: vi.fn()
   });
   const event = { type: "error", error: "Internal Server Error", code: "invalid_request", source: "model_provider", request_id: "req-fixture" };
   await readChatEventStream(new Response(`data: ${JSON.stringify(event)}\n\n`), handler);
@@ -33,7 +33,6 @@ it("preserves the known agent when a durable run event omits agent_id", () => {
     setCollaborationSteps: vi.fn(),
     setError: vi.fn(),
     setMessages: vi.fn(),
-    setPlanDraft: vi.fn(),
     setRunState: (update) => {
       runState = typeof update === "function" ? update(runState) : update;
     }
@@ -58,7 +57,7 @@ it("projects streamed deltas and retracts only the current assistant draft", asy
   const handler = createRunEventHandler({
     assistantDraftId: "draft", defaultVerificationStatus: "not_required", fallbackAgentId: "agent-1", fallbackRunId: "run-1",
     setAutonomousProgress: vi.fn(), setCollaborationSteps: vi.fn(), setError: vi.fn(),
-    setPlanDraft: vi.fn(), setRunState: vi.fn(),
+    setRunState: vi.fn(),
     setMessages: (update) => { messages = typeof update === "function" ? update(messages) : update; }
   });
   async function frame(payload: Record<string, unknown>) {

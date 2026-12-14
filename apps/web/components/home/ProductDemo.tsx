@@ -2,10 +2,9 @@
 
 import Image from "next/image";
 import { useState } from "react";
-import { ArrowUpRight, FileCheck2, GitBranch, Pause, Play, Search } from "lucide-react";
+import { ArrowUpRight, FileCheck2, Pause, Play, Search } from "lucide-react";
 
 const recordings = [
-  { id: "multi-agent", title: "Multi-agent execution", icon: GitBranch, description: "Plan approval, Tool rounds, five completed stages, and per-attempt usage evidence." },
   { id: "knowledge", title: "Knowledge retrieval", icon: Search, description: "Index a runbook, retrieve source evidence, and inspect a cited answer and Context Manifest." },
   { id: "verification", title: "Completion verification", icon: FileCheck2, description: "A draft fails its completion checks; a separate corrected Run passes the same contract." }
 ];

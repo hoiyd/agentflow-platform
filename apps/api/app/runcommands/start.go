@@ -24,6 +24,9 @@ type Followup struct {
 }
 
 func (c Commands) Start(ctx context.Context, scope Scope, req domain.ChatRequest, reservation *concurrency.Reservation, followup *Followup, observer Observer) error {
+	if strings.TrimSpace(req.Mode) == domain.RetiredMultiAgentMode {
+		return commandError(Invalid, errors.New("multi_agent mode is retired; choose single or autonomous"))
+	}
 	if req.ExecutionConstraint != "" && req.ExecutionConstraint != domain.ExecutionPlanOnly {
 		return commandError(Invalid, errors.New("unsupported execution_constraint"))
 	}
@@ -149,44 +152,11 @@ func (c Commands) Start(ctx context.Context, scope Scope, req domain.ChatRequest
 	// Only admitted work detaches; queued requests still honor caller cancellation.
 	ctx = context.WithoutCancel(ctx)
 	mode := agent.NormalizeChatMode(req.Mode)
-	var run domain.Run
-	var events <-chan domain.RunEvent
-	var errs <-chan error
-	if mode == agent.ChatModeMultiAgent || mode == agent.ChatModeAutonomous {
-		var prepared agent.PreparedCollaborationRun
-		if mode == agent.ChatModeMultiAgent {
-			prepared, err = c.Runtime.PrepareCollaborationRunWithContract(ctx, req.AgentID, conversation, contract)
-		} else {
-			prepared, err = c.Runtime.PrepareAutonomousRunWithContract(ctx, req.AgentID, conversation, contract)
-		}
-		if err == nil {
-			run = prepared.Run
-			initial := run
-			initial.AgentID = prepared.WorkerAgent.ID
-			if observer.Run != nil {
-				observer.Run(initial)
-			}
-			started = true
-			if mode == agent.ChatModeMultiAgent {
-				events, errs = c.Runtime.RunCollaboration(ctx, prepared, req.Message)
-			} else {
-				events, errs = c.Runtime.RunAutonomous(ctx, prepared, req.Message)
-			}
-		}
-	} else {
-		var prepared agent.PreparedRun
-		prepared, err = c.Runtime.PrepareChatRunWithContract(ctx, req.AgentID, conversation, contract)
-		if err == nil {
-			run = prepared.Run
-			initial := run
-			initial.AgentID = prepared.Agent.ID
-			if observer.Run != nil {
-				observer.Run(initial)
-			}
-			started = true
-			events, errs = c.Runtime.StreamChat(ctx, prepared, history, req.Message)
-		}
+	prepare := c.Runtime.PrepareChatRunWithContract
+	if mode == agent.ChatModeAutonomous {
+		prepare = c.Runtime.PrepareAutonomousRunWithContract
 	}
+	prepared, err := prepare(ctx, req.AgentID, conversation, contract)
 	if err != nil {
 		if failure.Describe(err).Source == "project_guidance" {
 			return commandError(Invalid, err)
@@ -198,6 +168,20 @@ func (c Commands) Start(ctx context.Context, scope Scope, req domain.ChatRequest
 			return commandError(Missing, err)
 		}
 		return err
+	}
+	run := prepared.Run
+	if observer.Run != nil {
+		initial := run
+		initial.AgentID = prepared.Agent.ID
+		observer.Run(initial)
+	}
+	started = true
+	var events <-chan domain.RunEvent
+	var errs <-chan error
+	if mode == agent.ChatModeAutonomous {
+		events, errs = c.Runtime.RunAutonomous(ctx, prepared, req.Message)
+	} else {
+		events, errs = c.Runtime.StreamChat(ctx, prepared, history, req.Message)
 	}
 	answer, err := consume(events, errs, observer)
 	if err != nil {

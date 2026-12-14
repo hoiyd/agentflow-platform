@@ -73,7 +73,7 @@ func TestDurableInputStartupCancellationPostgres(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, mode := range []string{"single", "multi_agent", "autonomous"} {
+	for _, mode := range []string{"single", "autonomous"} {
 		for _, scenario := range []string{"Stop before Start", "already canceled", "another Start won"} {
 			t.Run(mode+"/"+scenario, func(t *testing.T) {
 				conversation, err := s.CreateConversationInWorkspace(workspace, "Durable startup cancellation")

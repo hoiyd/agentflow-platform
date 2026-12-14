@@ -51,9 +51,6 @@ func freezeExecutionIntent(ctx context.Context, snapshot *domain.RuntimeSnapshot
 		a.Tools = slices.DeleteFunc(a.Tools, func(name string) bool { return !allowed[name] })
 	}
 	filter(&snapshot.Agent)
-	for i := range snapshot.CandidateAgents {
-		filter(&snapshot.CandidateAgents[i])
-	}
 	return nil
 }
 

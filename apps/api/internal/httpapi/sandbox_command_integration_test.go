@@ -24,7 +24,7 @@ import (
 )
 
 func TestSandboxCommandHTTPTraceAndReceiptsAcrossModes(t *testing.T) {
-	for _, mode := range []string{"single", "multi_agent", "autonomous"} {
+	for _, mode := range []string{"single", "autonomous"} {
 		t.Run(mode, func(t *testing.T) {
 			root := t.TempDir()
 			cli := filepath.Join(root, "sbx-fixture")
@@ -113,13 +113,13 @@ func TestSandboxCommandHTTPTraceAndReceiptsAcrossModes(t *testing.T) {
 			t.Cleanup(server.Close)
 			dependencies := completeHandlerDependencies(t)
 			storage := fullStoreForTest(t, dependencies)
-			selected, err := storage.CreateAgent(domain.Agent{WorkspaceID: pipelineRegressionWorkspace, Name: "Scratch runner", Description: "Run scratch-fixture scripts", SystemPrompt: "Use sandbox_command for scratch-fixture tasks.", Tools: []string{"sandbox_command"}, RoutingHints: domain.AgentRoutingHints{Capabilities: []string{"scratch-fixture", "script", "run"}}})
+			selected, err := storage.CreateAgent(domain.Agent{WorkspaceID: pipelineRegressionWorkspace, Name: "Scratch runner", Description: "Run scratch-fixture scripts", SystemPrompt: "Use sandbox_command for scratch-fixture tasks.", Tools: []string{"sandbox_command"}})
 			if err != nil {
 				t.Fatal(err)
 			}
 			client := openai.NewClientWithTimeout("fixture-not-a-secret", server.URL, "sandbox-fixture-model", 5*time.Second)
 			dependencies.Tools = manager
-			dependencies.AgentRuntime = newRuntimeForTest(agentpkg.RuntimeOptions{Store: storage, Tools: manager, ToolExecution: tool.ExecutorOptions{EffectJournal: storage, ArtifactStore: storage}, RouterMode: agentpkg.RouterModeQuery, Autonomous: agentpkg.AutonomousLimits{MaxIterations: 1}, RunBudget: domain.RuntimeRunBudget{MaxModelCalls: 16, MaxToolCalls: 4, MaxRuntimeMS: 20000}}, client)
+			dependencies.AgentRuntime = newRuntimeForTest(agentpkg.RuntimeOptions{Store: storage, Tools: manager, ToolExecution: tool.ExecutorOptions{EffectJournal: storage, ArtifactStore: storage}, Autonomous: agentpkg.AutonomousLimits{MaxIterations: 1}, RunBudget: domain.RuntimeRunBudget{MaxModelCalls: 16, MaxToolCalls: 4, MaxRuntimeMS: 20000}}, client)
 			handler, err := NewHandler(dependencies)
 			if err != nil {
 				t.Fatal(err)
@@ -132,12 +132,6 @@ func TestSandboxCommandHTTPTraceAndReceiptsAcrossModes(t *testing.T) {
 			runs, err := storage.ListRunsByWorkspace(pipelineRegressionWorkspace)
 			if err != nil || len(runs) != 1 {
 				t.Fatalf("runs: %+v %v", runs, err)
-			}
-			if mode == "multi_agent" {
-				response := fixture.request(t, http.MethodPost, "/api/runs/"+runs[0].ID+"/continue", `{"plan":"Run the scratch-fixture script.","routing_requirements":{"preferred_capabilities":["scratch-fixture"]}}`)
-				if response.Code != 200 {
-					t.Fatalf("continue: %s", response.Body.String())
-				}
 			}
 			response := fixture.request(t, http.MethodGet, "/api/runs/"+runs[0].ID+"/replay", "")
 			var replay domain.RunReplay

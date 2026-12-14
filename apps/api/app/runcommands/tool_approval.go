@@ -22,6 +22,9 @@ func (c Commands) ResumeToolApproval(ctx context.Context, scope Scope, runID, id
 	if !ok {
 		return commandError(Missing, store.ErrNotFound("run"))
 	}
+	if run.IsRetiredMultiAgent() {
+		return commandError(Conflict, ErrRetiredMode)
+	}
 	runtime, ok := c.Runtime.(toolApprovalRuntime)
 	if !ok || scope.Owner == "" {
 		return commandError(Conflict, approval.ErrConflict)

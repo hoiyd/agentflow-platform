@@ -15,20 +15,9 @@ func (h *Handler) continueRun(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusBadRequest, "run id is required")
 		return
 	}
-	var req apicontract.ContinueRunRequest
-	if h.hasBlockingClarification(w, r, id) {
-		return
+	if _, ok := requireRun(w, r, h.scopedStore(r), id); ok {
+		writeError(w, http.StatusConflict, runcommands.ErrRetiredMode.Error())
 	}
-	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
-		writeError(w, http.StatusBadRequest, "invalid json body")
-		return
-	}
-	if rejectCredentialContent(w, r, req) {
-		return
-	}
-	h.executeRunCommand(w, r, func(observer runcommands.Observer) error {
-		return h.runCommands().Continue(r.Context(), commandScope(r, workspaceIDFromRequest(r)), id, req.Plan, routingRequirementsFromInput(req.RoutingRequirements), observer)
-	})
 }
 
 func (h *Handler) resumeRun(w http.ResponseWriter, r *http.Request) {

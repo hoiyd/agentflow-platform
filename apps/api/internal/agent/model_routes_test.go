@@ -26,7 +26,7 @@ func TestFrozenModelCatalogIgnoresLaterRoutesAndRetainsIdentity(t *testing.T) {
 		t.Fatal(err)
 	}
 	runtime := newRuntimeForTest(RuntimeOptions{EmbeddingClient: original.Client, ModelRoutes: originalCatalog, ContextAssembly: domain.ContextAssemblyConfig{ContextWindowTokens: 1000, OutputReserveTokens: 100}}, nil)
-	snapshot, err := runtime.captureRuntimeSnapshot(ChatModeSingle, domain.Agent{ID: "agent_planner"}, nil)
+	snapshot, err := runtime.captureRuntimeSnapshot(ChatModeSingle, domain.Agent{ID: "agent_planner"})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -84,7 +84,7 @@ func TestRestoredRunUsesFrozenSamplingAfterRouteConfigChanges(t *testing.T) {
 		t.Fatalf("initial route ignored configured sampling: %#v", sent)
 	}
 	runtime := newRuntimeForTest(RuntimeOptions{EmbeddingClient: client, ModelRoutes: original, ContextAssembly: domain.ContextAssemblyConfig{ContextWindowTokens: 1000, OutputReserveTokens: 100}}, nil)
-	snapshot, err := runtime.captureRuntimeSnapshot(ChatModeSingle, domain.Agent{ID: "agent_planner"}, nil)
+	snapshot, err := runtime.captureRuntimeSnapshot(ChatModeSingle, domain.Agent{ID: "agent_planner"})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -155,18 +155,18 @@ func TestTextOnlyRouteDoesNotInjectHarnessTools(t *testing.T) {
 		t.Fatal(err)
 	}
 	runtime := newRuntimeForTest(RuntimeOptions{EmbeddingClient: binding.Client, ModelRoutes: catalog, ContextAssembly: domain.ContextAssemblyConfig{ContextWindowTokens: 1000, OutputReserveTokens: 100}}, nil)
-	snapshot, err := runtime.captureRuntimeSnapshot(ChatModeMultiAgent, domain.Agent{ID: "agent"}, []domain.Agent{{ID: "candidate"}})
+	snapshot, err := runtime.captureRuntimeSnapshot(ChatModeAutonomous, domain.Agent{ID: "agent"})
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(snapshot.Agent.Tools) != 0 || len(snapshot.CandidateAgents[0].Tools) != 0 || len(snapshot.Tools) != 0 {
+	if len(snapshot.Agent.Tools) != 0 || len(snapshot.Tools) != 0 {
 		t.Fatalf("text-only route gained harness tools: %#v", snapshot)
 	}
-	requirements := modelRequirements(turnpkg.Request{Role: "planner", ModelMode: turnpkg.ModelModeText}, &snapshot)
+	requirements := modelRequirements(turnpkg.Request{Role: "plan", ModelMode: turnpkg.ModelModeText}, &snapshot)
 	if requirements.ToolCalling {
-		t.Fatalf("text-only multi stage unexpectedly requires Tool Calling: %#v", requirements)
+		t.Fatalf("text-only loop stage unexpectedly requires Tool Calling: %#v", requirements)
 	}
-	configured, err := runtime.captureRuntimeSnapshot(ChatModeSingle, domain.Agent{ID: "agent", Tools: []string{"get_current_time"}}, nil)
+	configured, err := runtime.captureRuntimeSnapshot(ChatModeSingle, domain.Agent{ID: "agent", Tools: []string{"get_current_time"}})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -182,7 +182,7 @@ func TestModelRouteDecisionRecordsNoCandidateEvidence(t *testing.T) {
 		t.Fatal(err)
 	}
 	runtime := newRuntimeForTest(RuntimeOptions{EmbeddingClient: binding.Client, ModelRoutes: catalog, ContextAssembly: domain.ContextAssemblyConfig{ContextWindowTokens: 1000, OutputReserveTokens: 100}}, nil)
-	snapshot, err := runtime.captureRuntimeSnapshot(ChatModeSingle, domain.Agent{ID: "agent"}, nil)
+	snapshot, err := runtime.captureRuntimeSnapshot(ChatModeSingle, domain.Agent{ID: "agent"})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -264,7 +264,7 @@ func TestRuntimeTurnModelRoutesCallsAcrossProviders(t *testing.T) {
 	}
 	execute := func(role string) string {
 		t.Helper()
-		snapshot, captureErr := runtime.captureRuntimeSnapshot(ChatModeSingle, agent, nil)
+		snapshot, captureErr := runtime.captureRuntimeSnapshot(ChatModeSingle, agent)
 		if captureErr != nil {
 			t.Fatal(captureErr)
 		}
@@ -285,7 +285,7 @@ func TestRuntimeTurnModelRoutesCallsAcrossProviders(t *testing.T) {
 	if output := execute("answer"); output != "fast" {
 		t.Fatalf("priority routing used the wrong provider: %q", output)
 	}
-	if output := execute("router"); output != "structured" {
+	if output := execute("decide"); output != "structured" {
 		t.Fatalf("capability routing used the wrong provider: %q", output)
 	}
 	if structuredCalls.Load() != 1 || fastCalls.Load() != 1 {
@@ -305,7 +305,7 @@ func TestRunKeepsFirstSelectedModelRoute(t *testing.T) {
 	store := fixturestore.New()
 	conversation, _ := store.CreateConversation("route affinity")
 	runtime := newRuntimeForTest(RuntimeOptions{Store: store, EmbeddingClient: newHTTPFixtureClientForTest(), ModelRoutes: catalog, ContextAssembly: domain.ContextAssemblyConfig{ContextWindowTokens: 1000, OutputReserveTokens: 100}}, nil)
-	snapshot, err := runtime.captureRuntimeSnapshot(ChatModeSingle, domain.Agent{ID: "agent"}, nil)
+	snapshot, err := runtime.captureRuntimeSnapshot(ChatModeSingle, domain.Agent{ID: "agent"})
 	if err != nil {
 		t.Fatal(err)
 	}

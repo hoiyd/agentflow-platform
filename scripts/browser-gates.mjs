@@ -10,7 +10,7 @@ export const profiles = [
   { name: "mcp", files: ["mcp.spec.ts"], environment: { AGENTFLOW_MCP_TEST: "1" } },
   { name: "mcp-connections", files: ["mcp-connections.spec.ts"], environment: { AGENTFLOW_MCP_CONNECTION_TEST: "1" } },
   { name: "filesystem-read", files: ["filesystem-read.spec.ts"], environment: { AGENTFLOW_FILESYSTEM_TEST: "1" } },
-  { name: "skill-policy", files: ["skill-policy.spec.ts"], environment: { AGENTFLOW_SKILL_POLICY_TEST: "1" } },
+  { name: "skill-policy", files: ["skill-policy.spec.ts", "skill-review.spec.ts"], environment: { AGENTFLOW_SKILL_POLICY_TEST: "1" } },
   { name: "structured-output", files: ["structured-output.spec.ts"], environment: { AGENTFLOW_STRUCTURED_OUTPUT_TEST: "1" } },
   // These fixtures both write report.md. Equal grants do not make their data compatible.
   { name: "filesystem-write", files: ["filesystem-write.spec.ts"], environment: { AGENTFLOW_FILESYSTEM_WRITE_TEST: "1" } },

@@ -11,7 +11,7 @@ import (
 )
 
 // Textual Autonomous input uses the same durable record, not a second inbox.
-func (r *Runtime) suspendHumanInputClarification(ctx context.Context, prepared PreparedCollaborationRun, step domain.CollaborationStep, question, task string) (run domain.Run, err error) {
+func (r *Runtime) suspendHumanInputClarification(ctx context.Context, prepared PreparedRun, step domain.CollaborationStep, question, task string) (run domain.Run, err error) {
 	committed := false
 	defer func() {
 		if err != nil && !committed {

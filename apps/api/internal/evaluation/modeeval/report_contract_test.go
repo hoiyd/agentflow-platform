@@ -12,7 +12,7 @@ func TestIncompleteEvidenceDisablesDeltas(t *testing.T) {
 	for _, status := range []string{"failed", "failed_recoverable", "canceled", "not_evaluated", "completed"} {
 		t.Run(status, func(t *testing.T) {
 			base := Sample{Trial: 1, Mode: "single", Status: "completed", BoundaryHash: "same", Verified: true}
-			arm := Sample{Trial: 1, Mode: "multi_agent", Status: status, BoundaryHash: "same"}
+			arm := Sample{Trial: 1, Mode: "autonomous", Status: status, BoundaryHash: "same"}
 			if status == "completed" {
 				arm.Usage = domain.RunUsageTotals{OpenReservations: 1}
 			}

@@ -31,8 +31,6 @@ func commandStatus(reason runcommands.Reason) int {
 		return http.StatusNotFound
 	case runcommands.Conflict:
 		return http.StatusConflict
-	case runcommands.Routing:
-		return http.StatusUnprocessableEntity
 	case runcommands.Overload:
 		return http.StatusTooManyRequests
 	case runcommands.QueueUnavailable:

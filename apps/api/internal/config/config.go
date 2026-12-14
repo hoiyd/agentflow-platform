@@ -149,7 +149,6 @@ type Config struct {
 	MemoryProviderMaxAttempts int
 	// MemoryProviderRetryBaseDelay is the first exponential storage retry delay.
 	MemoryProviderRetryBaseDelay time.Duration
-	RouterMode                   string
 	// AutonomousMaxIterations is a mode-owned loop bound, independent of model-call count.
 	AutonomousMaxIterations int
 	// AutonomousMaxRuntime is folded into the frozen Run Budget for new Autonomous Runs.
@@ -296,7 +295,6 @@ func Load() Config {
 		MemorySyncJobTimeout:              getDurationEnv("MEMORY_SYNC_JOB_TIMEOUT", 30*time.Second),
 		MemoryProviderMaxAttempts:         getIntEnv("MEMORY_PROVIDER_MAX_ATTEMPTS", 3),
 		MemoryProviderRetryBaseDelay:      getDurationEnv("MEMORY_PROVIDER_RETRY_BASE_DELAY", 100*time.Millisecond),
-		RouterMode:                        normalizeRouterMode(getEnv("ROUTER_MODE", "auto")),
 		AutonomousMaxIterations:           getIntEnv("AUTONOMOUS_MAX_ITERATIONS", 5),
 		AutonomousMaxRuntime:              getAutonomousRuntime(),
 		AutonomousMaxOutputCharacters:     getIntEnv("AUTONOMOUS_MAX_OUTPUT_CHARS", 60000),
@@ -340,15 +338,6 @@ func authSessionTTL() time.Duration {
 		return -1
 	}
 	return value
-}
-
-func normalizeRouterMode(value string) string {
-	switch strings.ToLower(strings.TrimSpace(value)) {
-	case "query_match":
-		return "query_match"
-	default:
-		return "auto"
-	}
 }
 
 func normalizeCompactionMode(value string) string {

@@ -211,6 +211,21 @@
   font-size: 9px;
 }
 
+.collaboration-output {
+  min-height: 96px;
+  max-height: 280px;
+  overflow: auto;
+  margin-top: 12px;
+  color: var(--text);
+  font-size: 13px;
+  line-height: 1.55;
+}
+
+.collaboration-output p {
+  margin: 0;
+  color: var(--muted-strong);
+}
+
 .autonomous-panel .collaboration-output {
   max-height: none;
   overflow: visible;

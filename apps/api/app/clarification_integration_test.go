@@ -26,7 +26,7 @@ import (
 // before completion. Failure retains the candidate, never done or an orphan Run.
 // HTTP, Runtime, Bindings and Postgres are real; the Provider is controlled.
 func TestProductionDurableClarification(t *testing.T) {
-	for _, mode := range []string{"single", "multi_agent", "autonomous"} {
+	for _, mode := range []string{"single", "autonomous"} {
 		for _, test := range []struct {
 			name, scenario, mode, bindingFault string
 			generic, verified, structured      bool
@@ -113,7 +113,7 @@ func TestProductionDurableClarification(t *testing.T) {
 					return durableTestRequest(t, server, method, path, body, want, out)
 				}
 				var agent domain.Agent
-				call("POST", "/api/agents", map[string]any{"name": "Clarification fixture", "routing_hints": map[string]any{"capabilities": []string{"report"}, "task_examples": []string{"clarification-gate: prepare a report, audience unspecified"}}, "system_prompt": "Complete the report. Ask for required missing information.", "memory_enabled": false, "retrieval_enabled": false, "tools": []string{}}, 201, &agent)
+				call("POST", "/api/agents", map[string]any{"name": "Clarification fixture", "system_prompt": "Complete the report. Ask for required missing information.", "memory_enabled": false, "retrieval_enabled": false, "tools": []string{}}, 201, &agent)
 				request := map[string]any{"agent_id": agent.ID, "mode": mode, "message": task}
 				if contracted {
 					spec := domain.VerifierSpec{ID: "report", Type: domain.VerifierTextConstraints, Required: true, Config: map[string]any{"required_phrases": []string{"Engineering leads"}}}
@@ -466,12 +466,6 @@ CREATE TRIGGER reject_fixture_completion BEFORE UPDATE ON runs FOR EACH ROW EXEC
 					}
 					if countStage(after) != countStage(beforeResume) {
 						t.Fatalf("committed Stage executed again: %d -> %d", countStage(beforeResume), countStage(after))
-					}
-				}
-				if mode == "multi_agent" {
-					payload = call("POST", "/api/runs/"+run.ID+"/continue", map[string]any{"plan": "Execute the audience-specific report"}, 200, nil)
-					if strings.Contains(payload, "event: error") {
-						t.Fatalf("continue: %s", payload)
 					}
 				}
 				final, _, err := application.store.GetRun(run.ID)

@@ -23,7 +23,7 @@ func TestChatRequestFromContractPreservesExecutionInputs(t *testing.T) {
 	workspaceID := "workspace-1"
 	conversationID := "conversation-1"
 	agentID := "agent-1"
-	mode := apicontract.MultiAgent
+	mode := apicontract.Autonomous
 	version := "v2"
 	timeout := int64(2500)
 	input := apicontract.ChatRequest{
@@ -53,23 +53,5 @@ func TestChatRequestFromContractPreservesExecutionInputs(t *testing.T) {
 		len(request.CompletionContract.Verifiers) != 1 || request.CompletionContract.Verifiers[0].Version != version ||
 		request.CompletionContract.Verifiers[0].TimeoutMS != timeout {
 		t.Fatalf("completion contract changed at boundary: %#v", request.CompletionContract)
-	}
-}
-
-func TestRoutingRequirementsFromInputPreservesTypedConstraints(t *testing.T) {
-	required := []string{" calculator ", "calculator"}
-	prohibited := []string{"get_current_time"}
-	preferred := []string{"forecasting"}
-	requireMemory := true
-	requireRetrieval := true
-	requirements := routingRequirementsFromInput(&apicontract.AgentRoutingRequirements{
-		RequiredTools: &required, ProhibitedTools: &prohibited,
-		PreferredCapabilities: &preferred, RequireMemory: &requireMemory, RequireRetrieval: &requireRetrieval,
-	})
-	if len(requirements.RequiredTools) != 1 || requirements.RequiredTools[0] != "calculator" ||
-		len(requirements.ProhibitedTools) != 1 || requirements.ProhibitedTools[0] != "get_current_time" ||
-		len(requirements.PreferredCapabilities) != 1 || requirements.PreferredCapabilities[0] != "forecasting" ||
-		!requirements.RequireMemory || !requirements.RequireRetrieval {
-		t.Fatalf("routing requirements changed at contract boundary: %#v", requirements)
 	}
 }

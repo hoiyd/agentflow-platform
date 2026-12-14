@@ -42,7 +42,7 @@ configuration blocks new Skill snapshots and exposes unavailable readiness.
 Duplicate package names or invalid resources fail closed through the same Loader.
 
 Old Runs keep their immutable Skill text and hashes. Replay and supported
-Continue/Resume paths do not substitute current disk content or apply a new
+Resume paths do not substitute current disk content or apply a new
 review retroactively. To revoke actual Tool capability, change the live Tool
 policy/Workspace grant; a package review is not an execution permission.
 

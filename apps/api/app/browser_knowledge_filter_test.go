@@ -4,7 +4,6 @@ import (
 	"encoding/json"
 	"fmt"
 	"net/http"
-	"regexp"
 	"strings"
 
 	"agentflow-platform/apps/api/internal/domain"
@@ -51,14 +50,6 @@ func (f *browserProvider) knowledgeFilterResponse(w http.ResponseWriter, input b
 	}
 	if len(input.Messages) > 0 && strings.Contains(input.Messages[0].Content, "Decide stage") {
 		content = `{"decision":"stop","reason":"scoped evidence read","final_answer":"Scope evidence is sufficient [S1]."}`
-	}
-	if len(input.Messages) > 0 && strings.Contains(input.Messages[0].Content, "Router collaboration role") {
-		matches := regexp.MustCompile("`(agent_[a-z0-9]+)`").FindAllStringSubmatch(task, -1)
-		if len(matches) != 1 {
-			f.reject(w, "scope fixture expects one owned routing candidate")
-			return true
-		}
-		content = fmt.Sprintf(`{"agent_id":%q,"reason":"scoped knowledge reader","confidence":0.99,"scores":[{"agent_id":%q,"score":95,"reason":"scoped knowledge reader"}]}`, matches[0][1], matches[0][1])
 	}
 	response := browserCompletion(content, reason, calls, nil)
 	f.writeCompletion(w, input.Stream, response)

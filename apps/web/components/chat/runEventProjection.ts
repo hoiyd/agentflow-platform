@@ -38,7 +38,6 @@ type RunEventProjectionOptions = {
   setCollaborationSteps: Dispatch<SetStateAction<CollaborationStepView[]>>;
   setError: Dispatch<SetStateAction<string>>;
   setMessages: Dispatch<SetStateAction<DraftMessage[]>>;
-  setPlanDraft: Dispatch<SetStateAction<string>>;
   setRunState: Dispatch<SetStateAction<RunState | null>>;
 };
 
@@ -60,9 +59,6 @@ export function createRunEventHandler(options: RunEventProjectionOptions) {
     }
     if (event.type === "stage_state") {
       options.setCollaborationSteps((items) => upsertCollaborationStep(items, event));
-      if (event.role === "planner" && event.output) {
-        options.setPlanDraft(event.output);
-      }
     }
     if (event.type === "run_progress") {
       options.setAutonomousProgress(toAutonomousProgress(event));

@@ -71,7 +71,7 @@ terminal state, and a successful capacity probe. This does not prove that the
 backend reclaimed a specific KV Cache allocation. That stronger claim requires corroborating
 `llama.cpp` logs or metrics for the same request.
 
-## Single, Multi, And Loop Evidence
+## Single and Loop Evidence
 
 Use [the llama.cpp route example](../../apps/api/config/model-routes.llama-cpp.example.json)
 as `MODEL_ROUTE_CONFIG_PATH`, set `LLAMA_CPP_API_KEY=local`, and start AgentFlow.
@@ -94,12 +94,10 @@ export AGENTFLOW_AGENT_ID=<agent-id>
 ./scripts/evaluation/llama-compatibility-evidence.sh
 ```
 
-The report then runs Single, Multi, and Loop (`autonomous`) through the same
+The report then runs Single and Loop (`autonomous`) through the same
 route. Each supported mode must finish `completed`; Replay must retain the
 expected model route, a successful `model.route_decided` event, non-zero Usage
-Ledger tokens, and the terminal Run status. Multi includes its explicit
-continue step with a no-tool routing constraint, avoiding unrelated built-in
-Agents whose user-configured Tools exceed this route's capabilities.
+Ledger tokens, and the terminal Run status.
 
 This is protocol and lifecycle evidence, not an answer-quality score. The
 0.5B model may return unusable Loop decision JSON; the existing bounded

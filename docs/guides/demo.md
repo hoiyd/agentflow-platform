@@ -27,8 +27,8 @@ benchmark reports are described in [offline/live evaluation](../evaluation/offli
 
 | Time | Action | Evidence to inspect |
 | --- | --- | --- |
-| 0:00-0:30 | Open [the workbench](http://localhost:3000/workspace); select Multi | Explain that modes share one Turn Engine, Tool Executor, Context Assembly, and Usage Ledger |
-| 0:30-1:30 | Submit the prompt below and approve the plan | Planner/Router/Worker/Reviewer Stages; frozen configuration and selected Agent |
+| 0:00-0:30 | Open [the workbench](http://localhost:3000/workspace); select Bounded loop | Explain how Single and Loop share the Turn Engine and Tool Executor |
+| 0:30-1:30 | Submit the prompt below | Inspect Observe, Plan, Act, Review and Decide, then the frozen Run configuration |
 | 1:30-3:00 | Open **View trace** | Selected RAG chunks, model/Tool calls, usage, and Verification Evidence; distinguish Run status from verification status |
 | 3:00-4:15 | Inspect the prepared before/after recovery pair | Durable failure, eligible Resume action, resumed Stage and terminal result |
 | 4:15-5:00 | Select **Export Run JSON** in Replay and explain limits | Bound output, calls, sources, usage, and failure evidence without exporting the full Conversation |
@@ -78,10 +78,6 @@ team-sharing ACLs or distributed Worker ownership. See
 
 ## Recorded Assets
 
-### Multi-Agent Execution and Replay
-
-![Incident task, approval, execution and Replay](../assets/agentflow-demo.gif)
-
 ### Knowledge and Retrieval
 
 ![Ingestion, hybrid recall, relevance gating and selected Context](../assets/hybrid-rag-demo.gif)
@@ -91,5 +87,5 @@ team-sharing ACLs or distributed Worker ownership. See
 ![Completion Contract, Verification Evidence and usage](../assets/completion-verification-demo.gif)
 
 Recordings show behavior, not benchmarks. Offline visual references:
-[Single](../assets/single-mode.png), [Multi](../assets/multi-mode.png),
+[Single](../assets/single-mode.png),
 [Loop](../assets/loop-mode.png).

@@ -14,7 +14,7 @@ import (
 )
 
 func TestCrossEncoderPipelineScopeGateAndRuntimeModes(t *testing.T) {
-	for _, mode := range []string{"single", "multi_agent", "autonomous"} {
+	for _, mode := range []string{"single", "autonomous"} {
 		t.Run(mode, func(t *testing.T) {
 			t.Setenv("RERANKER_FIXTURE_KEY", "fixture-reranker-token")
 			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {

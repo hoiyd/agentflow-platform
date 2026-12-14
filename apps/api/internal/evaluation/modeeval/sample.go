@@ -33,37 +33,6 @@ func (h *host) sample(parent context.Context, data Dataset, opts Options, sample
 	if err != nil {
 		commandErr = err
 	}
-	if err == nil && run.Status == domain.RunWaitingForUser && sample.Mode == "multi_agent" {
-		steps, e := h.Storage.ListCollaborationSteps(run.ID)
-		if e != nil {
-			return e
-		}
-		plan := ""
-		for _, step := range steps {
-			if step.Role == "planner" {
-				plan = step.Output
-			}
-		}
-		if plan != "" {
-			approved := plan
-			if opts.ApprovalPolicy == "edit" {
-				approved += "\n" + data.ApprovalEdit
-			}
-			approval := Approval{Action: opts.ApprovalPolicy, OriginalHash: contentHash(plan), SubmittedHash: contentHash(approved), WaitMS: max(0, time.Since(run.UpdatedAt).Milliseconds())}
-			if opts.ApprovalPolicy == "reject" {
-				approval.SubmittedHash = ""
-				commandErr = h.Request(ctx, http.MethodPost, "/api/runs/"+run.ID+"/cancel", nil, nil)
-			} else {
-				commandErr = h.Request(ctx, http.MethodPost, "/api/runs/"+run.ID+"/continue", map[string]any{"plan": approved, "routing_requirements": map[string]any{"preferred_capabilities": []string{"evidence_report"}}}, nil)
-			}
-			sample.Approvals = append(sample.Approvals, approval)
-			sample.ApprovalWaitMS = approval.WaitMS
-			run, err = h.Wait(ctx, run.ID)
-			if err != nil {
-				commandErr = err
-			}
-		}
-	}
 	// The runtime owns accepted work. Cancel explicitly on the evaluator deadline
 	// and wait for durable settlement before another arm can spend suite tokens.
 	readCtx, readCancel := context.WithTimeout(context.Background(), 10*time.Second)
@@ -114,11 +83,11 @@ func (h *host) sample(parent context.Context, data Dataset, opts Options, sample
 	if !found {
 		return fmt.Errorf("persisted evaluation Run disappeared")
 	}
-	sample.BoundaryHash = commonBoundary(stored.RuntimeSnapshot, data, opts)
+	sample.BoundaryHash = commonBoundary(stored.RuntimeSnapshot, data)
 	for _, step := range sample.Replay.Steps {
-		if (step.Role == "worker" || step.Role == "act") && step.AgentID != h.AgentID {
+		if step.Role == "act" && step.AgentID != h.AgentID {
 			sample.BoundaryHash = ""
-			sample.Findings = append(sample.Findings, "selected_worker_drift")
+			sample.Findings = append(sample.Findings, "agent_drift")
 		}
 	}
 	current, err := os.ReadFile(filepath.Join(h.Directory, "source", "brief.md"))
@@ -131,7 +100,7 @@ func (h *host) sample(parent context.Context, data Dataset, opts Options, sample
 	return nil
 }
 
-func commonBoundary(snapshot *domain.RuntimeSnapshot, data Dataset, opts Options) string {
+func commonBoundary(snapshot *domain.RuntimeSnapshot, data Dataset) string {
 	if snapshot == nil {
 		return ""
 	}
@@ -143,7 +112,7 @@ func commonBoundary(snapshot *domain.RuntimeSnapshot, data Dataset, opts Options
 	common.CandidateAgents = nil
 	common.AutonomousLimits = nil
 	return digest(struct {
-		Snapshot                         domain.RuntimeSnapshot
-		Material, Task, Approval, Sensor string
-	}{common, contentHash(data.Material), data.Task, opts.ApprovalPolicy, "sourced-json-and-durable-read-v1"})
+		Snapshot               domain.RuntimeSnapshot
+		Material, Task, Sensor string
+	}{common, contentHash(data.Material), data.Task, "sourced-json-and-durable-read-v1"})
 }

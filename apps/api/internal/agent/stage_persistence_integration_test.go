@@ -43,7 +43,7 @@ func TestStageFailurePersistence(t *testing.T) {
 				if err != nil {
 					t.Fatal(err)
 				}
-				prepared, err := runtime.PrepareCollaborationRunWithContract(t.Context(), "agent_planner", conversation.ID, nil)
+				prepared, err := runtime.PrepareAutonomousRunWithContract(t.Context(), "agent_planner", conversation.ID, nil)
 				if err != nil {
 					t.Fatal(err)
 				}

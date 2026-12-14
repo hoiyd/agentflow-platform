@@ -223,10 +223,6 @@ func (f *browserProvider) respond(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	for index, message := range input.Messages {
-		if message.Role == "system" && strings.Contains(message.Content, "Worker collaboration role") && strings.Contains(task, "STEERING_CANARY") {
-			f.reject(w, "orchestration steering leaked into isolated Worker")
-			return
-		}
 		for offset, call := range message.ToolCalls {
 			position := index + offset + 1
 			if position >= len(input.Messages) || input.Messages[position].Role != "tool" || input.Messages[position].ToolCallID != call.ID {
@@ -270,11 +266,6 @@ func (f *browserProvider) respond(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if f.filesystemWriteResponse(w, input) {
-		return
-	}
-	// A planner owns only the clarification capability, never a worker fixture task.
-	if input.Stream && len(input.Tools) == 1 && input.Tools[0].Function.Name == "request_user_input" {
-		f.writeCompletion(w, true, browserCompletion("Plan: execute the requested task, review the evidence, and report the result.", "stop", nil, nil))
 		return
 	}
 	if strings.Contains(currentTask, "provider-failure") {
@@ -471,7 +462,6 @@ func (f *browserProvider) respond(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	if len(input.Tools) > 0 && strings.Contains(currentTask, "state-protocol") {
-		worker := strings.Contains(input.Messages[0].Content, "Worker collaboration role")
 		if !input.Stream {
 			f.reject(w, "tool request must use streaming")
 			return
@@ -510,27 +500,11 @@ func (f *browserProvider) respond(w http.ResponseWriter, r *http.Request) {
 		}
 		last := input.Messages[len(input.Messages)-1].Content
 		errorPath := "/operations/1/details"
-		if worker {
-			errorPath = "/details"
-			if strings.Contains(all, "<task_state ") {
-				f.reject(w, "isolated Worker received conversation Task State")
-				return
-			}
-			for _, definition := range input.Tools {
-				if definition.Function.Name == "update_task_state" {
-					f.reject(w, "isolated Worker gained conversation write authority")
-					return
-				}
-			}
-		}
 		if observations == 2 && !strings.Contains(last, errorPath) {
 			f.reject(w, "invalid arguments did not reach model correction")
 			return
 		}
 		resultMarker := `"version":1`
-		if worker {
-			resultMarker = `"value":2`
-		}
 		if observations == 3 && !strings.Contains(last, resultMarker) {
 			f.reject(w, "real guarded write failed")
 			return
@@ -542,12 +516,6 @@ func (f *browserProvider) respond(w http.ResponseWriter, r *http.Request) {
 			}
 			if observations == 2 {
 				name, args = "update_task_state", `{"expected_version":0,"operations":[{"type":"set_goal","goal":"Preserve evidence"},{"type":"upsert_task","task":{"id":"evidence","title":"Check evidence","details":"Exact durable fact","status":"completed"}}]}`
-			}
-			if worker && observations == 1 {
-				name, args = "calculator", `{"expression":"1 + 1","details":"wrong level"}`
-			}
-			if worker && observations == 2 {
-				name, args = "calculator", `{"expression":"1 + 1"}`
 			}
 			available := false
 			for _, definition := range input.Tools {

@@ -69,6 +69,9 @@ func committedEffectsInUnfinishedStages(replay domain.RunReplay) []domain.ToolEf
 
 func recoveryReason(replay domain.RunReplay, effects []domain.ToolEffectSummary, blockers []domain.TaskBlocker) *domain.RecoverySummary {
 	if len(effects) > 0 {
+		if replay.Run.IsRetiredMultiAgent() {
+			return newRecoverySummary(domain.RecoveryToolEffectUncertain, "Tool effect needs reconciliation", "Review the uncertain external effect. This run is replay-only.")
+		}
 		return newRecoverySummary(domain.RecoveryToolEffectUncertain, "Tool effect needs reconciliation", "An external side effect has an uncertain outcome. Resolve it before resuming this run.")
 	}
 	if replay.Run.VerificationStatus == domain.VerificationFailed {
@@ -82,6 +85,9 @@ func recoveryReason(replay domain.RunReplay, effects []domain.ToolEffectSummary,
 	}
 	if replay.Run.Status == domain.RunFailed && latestBudgetExceeded(replay.RunEvents) != nil {
 		return newRecoverySummary(domain.RecoveryBudgetExhausted, "Run budget exhausted", "The run stopped after reaching a configured resource limit.")
+	}
+	if replay.Run.IsRetiredMultiAgent() && (replay.Run.Status == domain.RunFailedRecoverable || replay.Run.Status == domain.RunWaitingForUser) {
+		return nil
 	}
 	switch replay.Run.Status {
 	case domain.RunFailedRecoverable:
@@ -134,14 +140,14 @@ func recoveryActions(replay domain.RunReplay, hasUnresolvedEffect, hasBlockers b
 	if hasUnresolvedEffect {
 		actions = append(actions, domain.RecoveryAction{Kind: "reconcile_tool_effect", Label: "Review tool effects", Enabled: true, TargetID: replay.Run.ID})
 	}
-	if replay.Run.Status == domain.RunFailedRecoverable {
+	if !replay.Run.IsRetiredMultiAgent() && replay.Run.Status == domain.RunFailedRecoverable {
 		action := domain.RecoveryAction{Kind: "resume_run", Label: "Resume run", Enabled: !hasUnresolvedEffect, TargetID: replay.Run.ID}
 		if !action.Enabled {
 			action.UnavailableReason = "Resolve uncertain tool effects before resuming"
 		}
 		actions = append(actions, action)
 	}
-	if replay.Run.Status == domain.RunWaitingForUser {
+	if !replay.Run.IsRetiredMultiAgent() && replay.Run.Status == domain.RunWaitingForUser {
 		action := domain.RecoveryAction{Kind: "continue_in_chat", Label: "Continue in chat", Enabled: !hasUnresolvedEffect, TargetID: replay.Run.ConversationID}
 		if !action.Enabled {
 			action.UnavailableReason = "Resolve uncertain tool effects before continuing"

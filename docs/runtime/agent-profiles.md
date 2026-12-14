@@ -16,11 +16,8 @@ behavior and limitations.
 | Field | Runtime effect |
 | --- | --- |
 | `name` | Human-readable identity shown in the workbench and retained in the Run Snapshot. |
-| `description` | Declares the Agent's responsibility and supplies low-weight routing evidence in Multi mode. |
+| `description` | Explains the Agent's responsibility in the workbench. |
 | `system_prompt` | Defines the Agent persona and task-specific instructions used by its model calls. |
-| `routing_hints.capabilities` | Declares tasks the Agent is designed to perform; supplies strong deterministic routing evidence. |
-| `routing_hints.task_examples` | Gives representative tasks used as supporting lexical routing evidence. |
-| `routing_hints.exclusions` | Declares tasks that should demote this Agent during deterministic routing. |
 | `tools` | Per-Agent allowlist drawn from installed platform tools. Unknown tools are rejected when the profile is saved. |
 | `skills` | Explicit names from the operator-trusted method catalog; frozen content is loaded progressively and never grants Tool permissions. |
 | `memory_enabled` | Enables scoped semantic Memory retrieval before a Turn. |
@@ -38,7 +35,7 @@ Profiles belong to the selected Workspace. Its owner can create, edit and archiv
 them. The runtime Agent picker contains only created Workspace-owned profiles.
 In **New agent**, the optional **Copy from** picker appears before Name; it defaults
 to **Blank agent** and offers shared read-only templates. Selecting a template
-replaces the creation draft with its prompt, description, routing hints, Tools,
+replaces the creation draft with its prompt, description, Tools,
 Skills and retrieval switches; it does not create or modify any persisted Agent.
 **Create Agent** saves an independent Workspace-owned profile and selects it.
 Cancel discards the draft; a failed save keeps it editable. An empty Workspace
@@ -50,13 +47,6 @@ availability](../architecture/workspace-agent-tools.md).
 
 - **Single:** the selected Agent executes one direct Turn with its prompt,
   tools, and retrieval policies.
-- **Multi:** active Workspace-owned profiles are frozen as Router candidates;
-  shared templates are the fallback only when there are no owned profiles. After plan
-  approval, the Router first excludes candidates with invalid identity or
-  unavailable frozen Tools, then ranks only eligible Workers using the task,
-  approved plan, declarative routing hints, Agent description, Tool names, and
-  routing policy. An explicitly requested Agent remains the initial profile for
-  the Run.
 - **Loop:** the selected Agent supplies the persona and capabilities for bounded
   Act stages while Observe, Plan, Review, and Decide retain their stage-specific
   prompts.
@@ -68,11 +58,10 @@ Tracing.
 ## Frozen Run Semantics
 
 Creating a Run captures the effective Agent profile in its Runtime Snapshot.
-Multi mode also captures every candidate profile. The Snapshot includes Agent
-identity, description, system prompt, routing hints, tool names, and Memory/RAG switches,
+The Snapshot includes Agent identity, description, system prompt, Tool names
+and Memory/RAG switches,
 together with the native execution protocol, model identity, tool schemas,
-Context Assembly configuration, Router mode, and Run Budget. Agent selection semantics belong to
-the Runtime Snapshot schema rather than a separate algorithm version.
+Context Assembly configuration and Run Budget.
 
 Editing or archiving a profile does not rewrite an existing Run. Resume restores
 its frozen protocol but requires current Agent authorization and matching installed
@@ -97,11 +86,6 @@ Content-Type: application/json
   "name": "Incident Responder",
   "description": "Diagnoses production incidents from runbooks and runtime evidence.",
   "system_prompt": "Act as a concise incident responder. Separate evidence from assumptions and return ordered recovery steps.",
-  "routing_hints": {
-    "capabilities": ["incident diagnosis", "runbook execution"],
-    "task_examples": ["Diagnose a production API outage"],
-    "exclusions": ["marketing copy"]
-  },
   "tools": ["calculator", "get_current_time"],
   "memory_enabled": true,
   "retrieval_enabled": true
@@ -148,15 +132,7 @@ deployment limits stay live.
 
 - Agent prompts cannot grant authorization. Workspace ownership, current grants
   and server execution policy enforce authority independently of their text.
-- Profiles select from installed in-process tools; remote tool discovery and
-  tenant-specific tool registries are not implemented.
-- The Router can use deterministic declarative matching or an LLM-backed
-  policy. Both produce typed eligibility and decision evidence. A versioned
-  offline calibration/holdout gate now protects the deterministic policy;
-  live-model routing quality remains unmeasured until a budgeted multi-trial
-  run is explicitly authorized.
 
 See [Execution modes](execution-modes.md) for orchestration behavior,
-[Capability-aware Agent Selection](agent-selection.md) for routing rules,
 [Tool Execution Policy](execution-controls.md#7-tool-execution-policy), and
 [Internal terms](../architecture/terms.md#runtime-snapshot) for Snapshot ownership.

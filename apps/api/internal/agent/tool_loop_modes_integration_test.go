@@ -23,7 +23,7 @@ import (
 )
 
 func TestBoundedToolLoopAcrossExecutionModes(t *testing.T) {
-	for _, mode := range []string{ChatModeSingle, ChatModeMultiAgent, ChatModeAutonomous} {
+	for _, mode := range []string{ChatModeSingle, ChatModeAutonomous} {
 		for _, display := range []bool{false, true} {
 			t.Run(fmt.Sprintf("%s/display=%t", mode, display), func(t *testing.T) {
 				reasoningForRound := func(round int) string {
@@ -56,9 +56,6 @@ func TestBoundedToolLoopAcrossExecutionModes(t *testing.T) {
 					if len(input.Tools) > 0 {
 						if mode == ChatModeAutonomous && !strings.Contains(input.Messages[0].Content, "Act stage") {
 							t.Error("Act role prompt lost")
-						}
-						if mode == ChatModeMultiAgent && !strings.Contains(input.Messages[0].Content, "Worker collaboration role") {
-							t.Error("Worker role prompt lost")
 						}
 						for _, message := range input.Messages {
 							if message.Role == "tool" {
@@ -108,7 +105,7 @@ func TestBoundedToolLoopAcrossExecutionModes(t *testing.T) {
 				}))
 				t.Cleanup(server.Close)
 				storage := fixturestore.New()
-				persona, err := storage.CreateAgent(domain.Agent{Name: "Calculator", Description: "calculator arithmetic", SystemPrompt: "Use calculator for arithmetic.", Tools: []string{"calculator"}, RoutingHints: domain.AgentRoutingHints{Capabilities: []string{"calculator", "calculate", "arithmetic"}}})
+				persona, err := storage.CreateAgent(domain.Agent{Name: "Calculator", Description: "calculator arithmetic", SystemPrompt: "Use calculator for arithmetic.", Tools: []string{"calculator"}})
 				if err != nil {
 					t.Fatal(err)
 				}
@@ -118,7 +115,7 @@ func TestBoundedToolLoopAcrossExecutionModes(t *testing.T) {
 				}
 				client := openai.NewClientWithTimeout("fixture-not-a-secret", server.URL, "fixture-model", time.Second)
 				client.SetRequestRecorder(capture.NewRecorder(storage, capture.Options{Mode: domain.ModelRequestCaptureFull}))
-				options := RuntimeOptions{Store: storage, EmbeddingClient: newHTTPFixtureClientForTest(), RouterMode: RouterModeQuery, RunBudget: domain.RuntimeRunBudget{MaxModelCalls: 12, MaxToolCalls: 4, MaxRuntimeMS: 10000}, Autonomous: AutonomousLimits{MaxIterations: 1}}
+				options := RuntimeOptions{Store: storage, EmbeddingClient: newHTTPFixtureClientForTest(), RunBudget: domain.RuntimeRunBudget{MaxModelCalls: 12, MaxToolCalls: 4, MaxRuntimeMS: 10000}, Autonomous: AutonomousLimits{MaxIterations: 1}}
 				if display {
 					client.SetRequestRecorder(capture.NewRecorder(storage, capture.Options{Mode: domain.ModelRequestCaptureMetadata}))
 					identity := client.RuntimeIdentity()
@@ -165,14 +162,6 @@ func TestBoundedToolLoopAcrossExecutionModes(t *testing.T) {
 					}
 					runID = prepared.Run.ID
 					drain(runtime.StreamChat(ctx, prepared, nil, task))
-				case ChatModeMultiAgent:
-					prepared, err := runtime.PrepareCollaborationRunWithContract(ctx, persona.ID, conversation.ID, nil)
-					if err != nil {
-						t.Fatal(err)
-					}
-					runID = prepared.Run.ID
-					drain(runtime.RunCollaboration(ctx, prepared, task))
-					drain(runtime.ContinueCollaboration(ctx, runID, "Use calculator to calculate twice.", domain.AgentRoutingRequirements{RequiredTools: []string{"calculator"}}))
 				case ChatModeAutonomous:
 					prepared, err := runtime.PrepareAutonomousRunWithContract(ctx, persona.ID, conversation.ID, nil)
 					if err != nil {

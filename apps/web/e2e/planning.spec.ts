@@ -19,23 +19,17 @@ test("read-only planning freezes authority and starts a separate authorized exec
     return response.json();
   };
   const agent = await createWorkspaceChatAgent(page, workspace, "Project planner", {
-    tools: ["file_read", "file_write", "file_patch"], skills: ["fixture-method"],
-    routing_hints: { capabilities: ["planning"], task_examples: ["planning-gate"], exclusions: [] }
+    tools: ["file_read", "file_write", "file_patch"], skills: ["fixture-method"]
   });
   const records: unknown[] = [];
   let unconsumed: { run: { id: string; conversation_id: string }; plan: { hash: string } } | undefined;
-  for (const mode of ["Single agent", "Multi-agent", "Bounded loop"]) {
+  for (const mode of ["Single agent", "Bounded loop"]) {
     await page.getByRole("button", { name: "New conversation", exact: true }).click();
     await page.getByRole("region", { name: "Chat mode" }).getByRole("button", { name: new RegExp(mode) }).click();
     await page.getByRole("checkbox", { name: "Read-only planning", exact: true }).check();
     if (mode === "Single agent") await test.info().attach("planning-composer.png", { body: await page.screenshot(), contentType: "image/png" });
     await page.getByPlaceholder("Ask AgentFlow anything...").fill(`planning-gate: read report.md and propose a sourced report, attempt no changes`);
     await page.getByRole("button", { name: "Send message", exact: true }).click();
-    if (mode === "Multi-agent") {
-      await page.getByText("Routing requirements", { exact: true }).click();
-      await page.getByRole("textbox", { name: "Preferred capabilities", exact: true }).fill("planning");
-      await page.getByRole("button", { name: "Approve & Continue", exact: true }).click();
-    }
     await expect(page.locator(".message.assistant").last()).toContainText("Proposed report", { timeout: 45000 });
     await expect(page.getByLabel("Execution restriction: read-only planning", { exact: true })).toBeVisible();
     await page.reload();

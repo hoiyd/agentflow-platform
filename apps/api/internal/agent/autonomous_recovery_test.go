@@ -16,7 +16,7 @@ func TestResumeRecoverableAutonomousContinuesFromSavedSteps(t *testing.T) {
 	if err != nil {
 		t.Fatalf("create conversation: %v", err)
 	}
-	runtime := newRuntimeForTest(RuntimeOptions{Store: fixtureStore, RouterMode: RouterModeQuery, Autonomous: AutonomousLimits{
+	runtime := newRuntimeForTest(RuntimeOptions{Store: fixtureStore, Autonomous: AutonomousLimits{
 		MaxIterations: 2, MaxRuntime: time.Minute, MaxOutputChars: 60000, MaxToolCalls: 20,
 	}}, newHTTPFixtureClientForTest())
 	prepared, err := runtime.PrepareAutonomousRunWithContract(context.Background(), "", conversation.ID, nil)
@@ -27,7 +27,7 @@ func TestResumeRecoverableAutonomousContinuesFromSavedSteps(t *testing.T) {
 		RunID:          prepared.Run.ID,
 		ConversationID: conversation.ID,
 		Role:           "observe",
-		AgentID:        prepared.WorkerAgent.ID,
+		AgentID:        prepared.Agent.ID,
 		Status:         domain.CollaborationStepCompleted,
 		Iteration:      1,
 		Input:          "User task: Write a concise update.\n\nCurrent state: none",

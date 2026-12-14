@@ -150,7 +150,6 @@ func (a *Application) logStartup() {
 	log.Printf("AgentFlow persistence: PostgreSQL")
 	log.Printf("AgentFlow OpenTelemetry traces: enabled=%t (metadata only)", a.telemetry != nil)
 	log.Printf("AgentFlow authentication mode: %s (local mode is trusted development only)", cfg.AuthMode)
-	log.Printf("AgentFlow router mode: %s", cfg.RouterMode)
 	log.Printf("AgentFlow autonomous profile: max_iterations=%d max_output_chars=%d run_budget_runtime_cap=%s run_budget_tool_cap=%d", cfg.AutonomousMaxIterations, cfg.AutonomousMaxOutputCharacters, cfg.AutonomousMaxRuntime, cfg.AutonomousMaxToolCalls)
 	log.Printf("AgentFlow native recovery: stale_run_timeout=%s", cfg.RecoveryStaleRunTimeout)
 	log.Printf("AgentFlow run concurrency: max_concurrent=%d queue_size=%d wait_timeout=%s", cfg.MaxConcurrentRuns, cfg.RunQueueSize, cfg.RunQueueWaitTimeout)

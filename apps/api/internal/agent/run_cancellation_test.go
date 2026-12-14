@@ -38,59 +38,6 @@ func (c *blockingPreparedClient) StreamToolRound(ctx context.Context, _ provider
 	return provider.ChatChoice{}, err
 }
 
-func TestCancelRunStopsActiveWorkerStage(t *testing.T) {
-	fixtureStore := fixturestore.New()
-	conversation, err := fixtureStore.CreateConversation("cancel isolated worker")
-	if err != nil {
-		t.Fatal(err)
-	}
-	client := &blockingPreparedClient{Client: newHTTPFixtureClientForTest(), started: make(chan struct{}, 1)}
-	runtime := newRuntimeForTest(RuntimeOptions{Store: fixtureStore, RouterMode: RouterModeQuery}, client)
-	prepared, err := runtime.PrepareCollaborationRunWithContract(context.Background(), "agent_planner", conversation.ID, nil)
-	if err != nil {
-		t.Fatal(err)
-	}
-	createCompletedStage(t, runtime, prepared.Run, "planner", "agent_planner", "task", "approved plan")
-	if _, err := fixtureStore.UpdateRunStatus(prepared.Run.ID, domain.RunWaitingForUser, ""); err != nil {
-		t.Fatal(err)
-	}
-
-	events, errs := runtime.ContinueCollaboration(context.Background(), prepared.Run.ID, "approved plan", domain.AgentRoutingRequirements{})
-	done := make(chan error, 1)
-	go func() {
-		for range events {
-		}
-		done <- <-errs
-	}()
-	select {
-	case <-client.started:
-	case <-time.After(time.Second):
-		t.Fatal("worker stage did not start")
-	}
-	if _, err := runtime.CancelRun(prepared.Run.ID); err != nil {
-		t.Fatal(err)
-	}
-	select {
-	case err := <-done:
-		if !errors.Is(err, context.Canceled) {
-			t.Fatalf("expected context cancellation, got %v", err)
-		}
-		canceled, failErr := runtime.FailRun(prepared.Run.ID, err)
-		if failErr != nil || canceled.Status != domain.RunCanceled {
-			t.Fatalf("finalize canceled run: run=%#v err=%v", canceled, failErr)
-		}
-		steps, listErr := fixtureStore.ListCollaborationSteps(prepared.Run.ID)
-		if listErr != nil {
-			t.Fatal(listErr)
-		}
-		if _, found := latestCompletedCollaborationStep(steps, "reviewer"); found {
-			t.Fatal("reviewer ran after the worker was canceled")
-		}
-	case <-time.After(time.Second):
-		t.Fatal("active worker ignored cancellation")
-	}
-}
-
 func TestCancelRunStopsActiveSingleTurn(t *testing.T) {
 	fixtureStore := fixturestore.New()
 	conversation, err := fixtureStore.CreateConversation("cancel single turn")
@@ -128,43 +75,6 @@ func TestCancelRunStopsActiveSingleTurn(t *testing.T) {
 	}
 }
 
-func TestCancelRunStopsActivePlannerStage(t *testing.T) {
-	fixtureStore := fixturestore.New()
-	conversation, err := fixtureStore.CreateConversation("cancel planner")
-	if err != nil {
-		t.Fatal(err)
-	}
-	client := &blockingPreparedClient{Client: newHTTPFixtureClientForTest(), started: make(chan struct{}, 1)}
-	runtime := newRuntimeForTest(RuntimeOptions{Store: fixtureStore}, client)
-	prepared, err := runtime.PrepareCollaborationRunWithContract(context.Background(), "agent_planner", conversation.ID, nil)
-	if err != nil {
-		t.Fatal(err)
-	}
-	events, errs := runtime.RunCollaboration(context.Background(), prepared, "wait")
-	done := make(chan error, 1)
-	go func() {
-		for range events {
-		}
-		done <- <-errs
-	}()
-	select {
-	case <-client.started:
-	case <-time.After(time.Second):
-		t.Fatal("planner stage did not start")
-	}
-	if _, err := runtime.CancelRun(prepared.Run.ID); err != nil {
-		t.Fatal(err)
-	}
-	select {
-	case err := <-done:
-		if !errors.Is(err, context.Canceled) {
-			t.Fatalf("expected context cancellation, got %v", err)
-		}
-	case <-time.After(time.Second):
-		t.Fatal("planner stage ignored cancellation")
-	}
-}
-
 func TestAutonomousRunCanBeCanceledBeforeLoop(t *testing.T) {
 	fixtureStore := fixturestore.New()
 
@@ -172,7 +82,7 @@ func TestAutonomousRunCanBeCanceledBeforeLoop(t *testing.T) {
 	if err != nil {
 		t.Fatalf("create conversation: %v", err)
 	}
-	runtime := newRuntimeForTest(RuntimeOptions{Store: fixtureStore, RouterMode: RouterModeQuery, Autonomous: AutonomousLimits{
+	runtime := newRuntimeForTest(RuntimeOptions{Store: fixtureStore, Autonomous: AutonomousLimits{
 		MaxIterations: 2, MaxRuntime: time.Minute, MaxOutputChars: 60000, MaxToolCalls: 20,
 	}}, newHTTPFixtureClientForTest())
 	prepared, err := runtime.PrepareAutonomousRunWithContract(context.Background(), "", conversation.ID, nil)
@@ -212,7 +122,7 @@ func TestAutonomousCancelClosesActiveStage(t *testing.T) {
 		t.Fatal(err)
 	}
 	client := &blockingPreparedClient{Client: newHTTPFixtureClientForTest(), started: make(chan struct{}, 1)}
-	runtime := newRuntimeForTest(RuntimeOptions{Store: fixtureStore, RouterMode: RouterModeQuery}, client)
+	runtime := newRuntimeForTest(RuntimeOptions{Store: fixtureStore}, client)
 	prepared, err := runtime.PrepareAutonomousRunWithContract(context.Background(), "", conversation.ID, nil)
 	if err != nil {
 		t.Fatal(err)
