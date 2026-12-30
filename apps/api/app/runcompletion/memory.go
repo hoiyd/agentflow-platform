@@ -8,9 +8,9 @@ import (
 	memorypkg "agentflow-platform/apps/api/internal/memory"
 )
 
-// SyncMemoryTurn only enqueues auxiliary work; rejection cannot change the Run.
-func SyncMemoryTurn(memories memorypkg.TurnSyncer, message domain.Message, runID string) {
-	if memories == nil {
+// A done chunk can also report a rejected verification or a canceled Run.
+func SyncMemoryTurn(memories memorypkg.TurnSyncer, message *domain.Message, result domain.ChatChunk) {
+	if result.Status != string(domain.RunCompleted) || message == nil || memories == nil {
 		return
 	}
 	idempotencyKey := ""
@@ -18,8 +18,8 @@ func SyncMemoryTurn(memories memorypkg.TurnSyncer, message domain.Message, runID
 		idempotencyKey = "message:" + messageID
 	}
 	if err := memories.SyncTurn(memorypkg.TurnSyncRequest{
-		RunID: strings.TrimSpace(runID), IdempotencyKey: idempotencyKey, Message: message,
+		RunID: result.RunID, IdempotencyKey: idempotencyKey, Message: *message,
 	}); err != nil {
-		log.Printf("memory_turn_sync_rejected run_id=%s message_id=%s error=%q", runID, message.ID, err.Error())
+		log.Printf("memory_turn_sync_rejected run_id=%s message_id=%s error=%q", result.RunID, message.ID, err.Error())
 	}
 }

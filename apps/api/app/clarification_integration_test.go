@@ -76,6 +76,10 @@ func TestProductionDurableClarification(t *testing.T) {
 						task += " rejected-credential-question"
 					}
 				}
+				checkMemory := test.name == "happy" || scenario == "decide_text"
+				if checkMemory {
+					task = "Remember that the release report is due on Monday. " + task
+				}
 				database := pgfixture.DatabaseURL(t)
 				root := t.TempDir()
 				t.Chdir(root)
@@ -547,6 +551,9 @@ CREATE TRIGGER reject_fixture_completion BEFORE UPDATE ON runs FOR EACH ROW EXEC
 				afterDuplicate, err := application.store.ListModelRequestRecords(run.ID)
 				if err != nil || len(afterDuplicate) != len(records) {
 					t.Fatalf("duplicate resume reached provider: %d -> %d: %v", len(records), len(afterDuplicate), err)
+				}
+				if checkMemory {
+					assertNoMemoryCandidates(t, application, run.ConversationID)
 				}
 				foundManifest := false
 				for _, record := range records {

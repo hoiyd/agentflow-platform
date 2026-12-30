@@ -93,7 +93,7 @@ func TestExplicitUserMemoryCandidateCreatesSearchableMemory(t *testing.T) {
 		CreatedAt:      time.Now().UTC(),
 	}
 
-	runcompletion.SyncMemoryTurn(handler.memories, message, run.ID)
+	runcompletion.SyncMemoryTurn(handler.memories, &message, domain.ChatChunk{RunID: run.ID, Status: string(domain.RunCompleted)})
 	ctx, cancel := context.WithTimeout(context.Background(), time.Second)
 	defer cancel()
 	if err := provider.Close(ctx); err != nil {

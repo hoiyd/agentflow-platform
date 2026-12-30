@@ -35,8 +35,11 @@ Agent Runtime depends only on `RecallForContext`; explicit Memory APIs depend on
 construction, initialization, and shutdown remain in the application
 composition root, so changing the provider does not change the Turn Engine.
 
-After the response has been flushed, the user message is submitted to the
-built-in provider's background sync worker:
+Single and Loop enqueue the original user message only when the initial execution
+finishes with Run status `completed`. A `done` event alone is not enough. Waiting,
+failed, canceled, and `plan_only` Runs skip extraction. Resume and re-verification
+do not backfill the original message or extract from clarification or approval replies.
+Explicit Memory API writes are independent.
 
 ```mermaid
 ---
@@ -46,7 +49,7 @@ config:
   flowchart: {curve: linear, nodeSpacing: 28, rankSpacing: 36}
 ---
 flowchart TD
-    Response["Completed response"] --> Rules["Explicit rule extraction"]
+    Response["Eligible user message"] --> Rules["Explicit rule extraction"]
     Rules -->|Rule matched| Policy["Conservative policy evaluation"]
     Rules -->|No match; adaptive enabled| Adaptive["Prefilter and optional model extraction"]
     Adaptive -->|Proposal| Policy

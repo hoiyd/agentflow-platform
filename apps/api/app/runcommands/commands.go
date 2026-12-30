@@ -168,9 +168,7 @@ func (c Commands) complete(ctx context.Context, scoped store.WorkspaceStore, req
 	if observer.Done != nil {
 		observer.Done(chunk)
 	}
-	if request.UserMessage != nil {
-		runcompletion.SyncMemoryTurn(c.Memory, *request.UserMessage, request.RunID)
-	}
+	runcompletion.SyncMemoryTurn(c.Memory, request.UserMessage, chunk)
 	return nil
 }
 

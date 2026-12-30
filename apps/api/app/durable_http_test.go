@@ -100,3 +100,17 @@ func closeDurableTestApplication(application *Application) error {
 	defer cancel()
 	return application.Close(ctx)
 }
+
+// Drain accepted work before checking that neither pause nor resume proposed a memory.
+func assertNoMemoryCandidates(t *testing.T, app *Application, conversationID string) {
+	t.Helper()
+	ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second)
+	defer cancel()
+	if err := app.memoryProvider.Close(ctx); err != nil {
+		t.Fatal(err)
+	}
+	candidates, err := app.store.ListMemoryCandidates(conversationID)
+	if err != nil || len(candidates) != 0 {
+		t.Fatalf("unexpected memory candidates after resume: %d, err=%v", len(candidates), err)
+	}
+}

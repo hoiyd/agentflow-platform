@@ -19,8 +19,6 @@ func (h *Handler) completeStreamingRun(w http.ResponseWriter, flusher http.Flush
 	}
 	writeSSE(w, "done", chunk)
 	flusher.Flush()
-	if request.UserMessage != nil {
-		runcompletion.SyncMemoryTurn(h.memories, *request.UserMessage, request.RunID)
-	}
+	runcompletion.SyncMemoryTurn(h.memories, request.UserMessage, chunk)
 	return true
 }

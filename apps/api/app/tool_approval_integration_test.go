@@ -168,6 +168,9 @@ func testProductionToolApproval(t *testing.T, mode, scenario string) {
 	var agent domain.Agent
 	boundTools := []string{"file_write", "file_patch"}
 	task := "tool-approval-gate: revise the managed report"
+	if scenario == "happy" {
+		task = "Remember that the release report is due on Monday. " + task
+	}
 	if strings.HasPrefix(scenario, "generic_") {
 		task = "configured-approval-gate:" + configuredApprovalTool(scenario)
 		boundTools = []string{"calculator"}
@@ -515,6 +518,9 @@ func testProductionToolApproval(t *testing.T, mode, scenario string) {
 	if err != nil || run.Status != domain.RunCompleted {
 		t.Fatalf("not completed: %+v %v", run, err)
 	}
+	if scenario == "happy" {
+		assertNoMemoryCandidates(t, application, run.ConversationID)
+	}
 	events, err := application.store.ListRunEvents(runID)
 	if err != nil {
 		t.Fatal(err)
@@ -562,7 +568,7 @@ func testProductionToolApproval(t *testing.T, mode, scenario string) {
 			t.Fatal("human Undo created another Tool approval")
 		}
 	}
-	evidence, _ := json.MarshalIndent(map[string]any{"schema": "tool-approval-evidence-v1", "run_id": runID, "input": "tool-approval-gate", "approvals": approvals, "replay": replay, "checks": []string{"pending has zero patch", "duplicate decision", "exact patch", "duplicate resume rejected"}, "limitations": []string{"deterministic provider", "managed-output file_patch only"}}, "", "  ")
+	evidence, _ := json.MarshalIndent(map[string]any{"schema": "tool-approval-evidence-v1", "run_id": runID, "input": task, "approvals": approvals, "replay": replay, "checks": []string{"pending has zero patch", "duplicate decision", "exact patch", "duplicate resume rejected"}, "limitations": []string{"deterministic provider", "managed-output file_patch only"}}, "", "  ")
 	if destination := os.Getenv("TOOL_APPROVAL_EVIDENCE_PATH"); destination != "" {
 		if err := os.WriteFile(destination, evidence, 0600); err != nil {
 			t.Fatal(err)

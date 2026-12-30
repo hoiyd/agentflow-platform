@@ -202,9 +202,6 @@ func (c Commands) Start(ctx context.Context, scope Scope, req domain.ChatRequest
 	}
 	if found && (current.Status == domain.RunWaitingForUser || mode == agent.ChatModeAutonomous && current.Status == domain.RunCanceled) {
 		terminal(observer, current)
-		if current.RuntimeSnapshot == nil || current.RuntimeSnapshot.ExecutionConstraint != domain.ExecutionPlanOnly {
-			runcompletion.SyncMemoryTurn(c.Memory, message, current.ID)
-		}
 		return nil
 	}
 	var syncMessage *domain.Message
