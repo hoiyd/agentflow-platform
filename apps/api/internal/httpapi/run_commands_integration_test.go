@@ -13,6 +13,42 @@ import (
 	"agentflow-platform/apps/api/internal/verification"
 )
 
+func TestRunCommandHistory(t *testing.T) {
+	backend, workspace, storage := newBoundaryHTTPStore(t)
+	commands := runcommands.Commands{
+		Store: backend, Capacity: concurrency.NewRunController(concurrency.RunOptions{MaxConcurrent: 1}),
+		Runtime: newRuntimeForTest(agent.RuntimeOptions{
+			Store: storage, Autonomous: agent.AutonomousLimits{MaxIterations: 1},
+		}, newHTTPFixtureClientForTest()),
+	}
+	scope := runcommands.Scope{Workspace: domain.NewWorkspaceScope(""), Owner: "super"}
+	conv, err := storage.CreateConversation("history")
+	if err != nil {
+		t.Fatal(err)
+	}
+	workspace.listMessagesErr = errors.New("history unavailable")
+	req := domain.ChatRequest{ConversationID: conv.ID, Message: "single task"}
+	var done domain.ChatChunk
+	observer := runcommands.Observer{Done: func(chunk domain.ChatChunk) { done = chunk }}
+	if err := commands.Start(t.Context(), scope, req, nil, nil, observer); !errors.Is(err, workspace.listMessagesErr) {
+		t.Fatalf("Single lost history error: %v", err)
+	}
+	req.Mode, req.Message = "autonomous", "loop task"
+	if err := commands.Start(t.Context(), scope, req, nil, nil, observer); err != nil || done.Status != "completed" {
+		t.Fatalf("Loop depended on Single history: status=%s err=%v", done.Status, err)
+	}
+	commands.Store = storage
+	scope.Workspace = domain.NewWorkspaceScope("42")
+	var refusal *runcommands.Error
+	if err := commands.Start(t.Context(), scope, req, nil, nil, observer); !errors.As(err, &refusal) || refusal.Reason != runcommands.Missing {
+		t.Fatalf("foreign conversation was not hidden: %v", err)
+	}
+	messages, err := storage.ListMessages(conv.ID)
+	if err != nil || len(messages) != 3 || messages[0].Content != "single task" || messages[1].Content != req.Message || messages[2].Role != "assistant" {
+		t.Fatalf("unexpected persisted messages: %+v err=%v", messages, err)
+	}
+}
+
 func TestRunCommandMemorySync(t *testing.T) {
 	for _, tc := range []struct {
 		name, mode, constraint string
