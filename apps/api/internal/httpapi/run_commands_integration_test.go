@@ -10,7 +10,75 @@ import (
 	"agentflow-platform/apps/api/internal/concurrency"
 	"agentflow-platform/apps/api/internal/domain"
 	"agentflow-platform/apps/api/internal/testsupport/fixturestore"
+	"agentflow-platform/apps/api/internal/verification"
 )
+
+func TestRunCommandMemorySync(t *testing.T) {
+	for _, tc := range []struct {
+		name, mode, constraint string
+		reject                 domain.VerificationFailureAction
+		want                   domain.RunStatus
+		wantSync               bool
+	}{
+		{name: "single waits", mode: "single", reject: domain.VerificationWaitForUser, want: domain.RunWaitingForUser},
+		{name: "loop fails", mode: "autonomous", reject: domain.VerificationFailRun, want: domain.RunFailed},
+		{name: "loop stopped", mode: "autonomous", want: domain.RunCanceled},
+		{name: "plan only", mode: "single", constraint: domain.ExecutionPlanOnly, want: domain.RunCompleted},
+		{name: "loop completed", mode: "autonomous", want: domain.RunCompleted, wantSync: true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			storage := fixturestore.New()
+			runtime := newRuntimeForTest(agent.RuntimeOptions{
+				Store: storage, Autonomous: agent.AutonomousLimits{MaxIterations: 1},
+			}, newHTTPFixtureClientForTest())
+			memory := &recordingMemoryOperations{}
+			commands := runcommands.Commands{
+				Store: storage, Runtime: runtime, Memory: memory,
+				Capacity:     concurrency.NewRunController(concurrency.RunOptions{MaxConcurrent: 1}),
+				Verification: verification.NewEngine(storage, verification.NewRegistry(verification.Options{})),
+			}
+			req := domain.ChatRequest{Mode: tc.mode, ExecutionConstraint: tc.constraint, Message: "Remember that the release report is due on Monday."}
+			if tc.reject != "" {
+				req.CompletionContract = &domain.CompletionContract{
+					Policy: domain.VerificationPolicy{Mode: domain.VerificationAllMustPass, MaxAttempts: 1, OnExhausted: tc.reject},
+					Verifiers: []domain.VerifierSpec{{ID: "report", Type: domain.VerifierTextConstraints, Required: true,
+						Config: map[string]any{"required_phrases": []string{"missing-report-marker"}}}},
+				}
+			}
+			var done domain.ChatChunk
+			observer := runcommands.Observer{Done: func(chunk domain.ChatChunk) { done = chunk }}
+			if tc.want == domain.RunCanceled {
+				observer.Run = func(run domain.Run) {
+					if _, err := runtime.CancelRun(run.ID); err != nil {
+						t.Fatal(err)
+					}
+				}
+			}
+			scope := runcommands.Scope{Workspace: domain.NewWorkspaceScope(""), Owner: "super"}
+			if err := commands.Start(t.Context(), scope, req, nil, nil, observer); err != nil {
+				t.Fatal(err)
+			}
+			run, found, err := storage.GetRun(done.RunID)
+			if err != nil || !found || run.Status != tc.want || done.Status != string(tc.want) {
+				t.Fatalf("run=%s done=%s want=%s err=%v", run.Status, done.Status, tc.want, err)
+			}
+			if !tc.wantSync {
+				if len(memory.jobs) != 0 {
+					t.Errorf("unexpected memory sync for %s", done.Status)
+				}
+				return
+			}
+			messages, err := storage.ListMessages(run.ConversationID)
+			if err != nil || len(messages) == 0 || len(memory.jobs) != 1 {
+				t.Fatalf("messages=%d jobs=%d err=%v", len(messages), len(memory.jobs), err)
+			}
+			job := memory.jobs[0]
+			if job.RunID != run.ID || job.Message.ID != messages[0].ID || job.Message.Content != req.Message {
+				t.Fatalf("wrong memory source: %+v", job)
+			}
+		})
+	}
+}
 
 // Exercise the non-HTTP entry with the real Runtime/Store: observer disconnect
 // must not drop request metadata, completion, memory sync or writer release.
