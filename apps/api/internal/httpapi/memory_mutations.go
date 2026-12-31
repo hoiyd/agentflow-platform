@@ -12,10 +12,30 @@ import (
 	"agentflow-platform/apps/api/internal/store"
 )
 
-func (h *Handler) getMemory(w http.ResponseWriter, r *http.Request) {
+func (h *Handler) memoryAdministration(w http.ResponseWriter) (memorypkg.Administration, bool) {
 	provider, ok := h.memories.(memorypkg.Administration)
 	if !ok {
 		writeError(w, http.StatusServiceUnavailable, "memory administration is unavailable")
+	}
+	return provider, ok
+}
+
+func (h *Handler) listRecentMemories(w http.ResponseWriter, r *http.Request) {
+	provider, ok := h.memoryAdministration(w)
+	if !ok {
+		return
+	}
+	items, err := provider.ListRecentMemories(r.Context(), workspaceIDFromRequest(r))
+	if err != nil {
+		writeFailure(w, r, http.StatusInternalServerError, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, items)
+}
+
+func (h *Handler) getMemory(w http.ResponseWriter, r *http.Request) {
+	provider, ok := h.memoryAdministration(w)
+	if !ok {
 		return
 	}
 	detail, err := provider.GetMemory(r.Context(), workspaceIDFromRequest(r), r.PathValue("id"))
@@ -27,9 +47,8 @@ func (h *Handler) getMemory(w http.ResponseWriter, r *http.Request) {
 }
 
 func (h *Handler) mutateMemory(w http.ResponseWriter, r *http.Request) {
-	provider, ok := h.memories.(memorypkg.Administration)
+	provider, ok := h.memoryAdministration(w)
 	if !ok {
-		writeError(w, http.StatusServiceUnavailable, "memory administration is unavailable")
 		return
 	}
 	var command domain.MemoryMutation

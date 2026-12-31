@@ -144,8 +144,11 @@ type MemoryStore interface {
 	SearchMemories(search domain.MemorySearch) ([]domain.RetrievedMemory, error)
 }
 
+const RecentMemoryLimit = 50
+
 // MemoryMutationStore keeps user maintenance atomic without widening Runtime recall.
 type MemoryMutationStore interface {
+	ListRecentMemories(workspaceID string) ([]domain.Memory, error)
 	GetMemoryDetail(workspaceID, id string) (domain.MemoryDetail, error)
 	FindMemoryChange(workspaceID, operationID string) (*domain.MemoryChange, error)
 	MutateMemory(workspaceID, id string, command domain.MemoryMutation, embedding domain.MemoryEmbedding) (domain.MemoryMutationResult, error)

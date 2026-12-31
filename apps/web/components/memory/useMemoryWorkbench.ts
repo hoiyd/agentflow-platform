@@ -1,34 +1,59 @@
 "use client";
 
-import { useRef, useState } from "react";
+import { useCallback, useRef, useState } from "react";
 
 import {
   createMemory,
+  listMemories,
   searchMemories,
   type MemoryInfo,
-  type RetrievedMemory
+  type RetrievedMemory,
+  type SearchMemoriesInput
 } from "../../lib/memory-api";
+
+type Results = {
+  mode: "recent" | "search";
+  items?: { memory: MemoryInfo; rank?: RetrievedMemory }[];
+  error?: string;
+};
 
 export function useMemoryWorkbench() {
   const [kind, setKind] = useState("fact");
   const [content, setContent] = useState("");
   const [query, setQuery] = useState("");
   const [limit, setLimit] = useState(10);
-  const [results, setResults] = useState<RetrievedMemory[]>([]);
+  const [results, setResults] = useState<Results>({ mode: "recent" });
   const [lastCreated, setLastCreated] = useState<MemoryInfo | null>(null);
   const [error, setError] = useState("");
-  const [hasSearched, setHasSearched] = useState(false);
   const [isSaving, setIsSaving] = useState(false);
-  const [isSearching, setIsSearching] = useState(false);
-  const searchGeneration = useRef(0);
   const [lastChanged, setLastChanged] = useState<MemoryInfo | null>(null);
+  const generation = useRef(0);
+  const recent = results.mode === "recent";
+  const isLoading = !results.items && !results.error;
+  const isSearching = !recent && isLoading;
+  const count = results.items?.length ?? 0;
+  const label = recent ? "recent" : count === 1 ? "match" : "matches";
+
+  const load = useCallback(async (input?: SearchMemoriesInput) => {
+    const request = ++generation.current;
+    const mode = input ? "search" : "recent";
+    setResults({ mode });
+    try {
+      const items = input
+        ? (await searchMemories(input)).map((rank) => ({ memory: rank.memory, rank }))
+        : (await listMemories()).map((memory) => ({ memory }));
+      if (request === generation.current) setResults({ mode, items });
+    } catch (err) {
+      if (request === generation.current) {
+        setResults({ mode, error: err instanceof Error ? err.message : "Failed to load memories" });
+      }
+    }
+  }, []);
 
   function applyMemoryChange(memory: MemoryInfo) {
-    // A search started before the mutation must not restore stale content.
-    searchGeneration.current++;
-    setResults((items) => items.filter((item) => item.memory.id !== memory.id));
     setLastCreated((item) => item?.id === memory.id ? null : item);
     setLastChanged(memory);
+    void load();
   }
 
   async function saveMemory() {
@@ -46,6 +71,7 @@ export function useMemoryWorkbench() {
       });
       setLastCreated(created);
       setContent("");
+      void load();
     } catch (saveError) {
       setError(saveError instanceof Error ? saveError.message : "Failed to save memory");
     } finally {
@@ -53,26 +79,9 @@ export function useMemoryWorkbench() {
     }
   }
 
-  async function search() {
+  function search() {
     const normalizedQuery = query.trim();
-    if (!normalizedQuery || isSearching) {
-      return;
-    }
-    setIsSearching(true);
-    const generation = ++searchGeneration.current;
-    setHasSearched(true);
-    setError("");
-    try {
-      const items = await searchMemories({ query: normalizedQuery, limit });
-      if (generation === searchGeneration.current) setResults(items);
-    } catch (searchError) {
-      if (generation === searchGeneration.current) {
-        setResults([]);
-        setError(searchError instanceof Error ? searchError.message : "Failed to search memories");
-      }
-    } finally {
-      setIsSearching(false);
-    }
+    if (normalizedQuery && !isSearching) void load({ query: normalizedQuery, limit });
   }
 
   return {
@@ -80,14 +89,18 @@ export function useMemoryWorkbench() {
     lastChanged,
     content,
     error,
-    hasSearched,
+    status: results.error ? "Load failed" : isLoading ? "Loading..." : `${count} ${label}`,
+    isLoading,
     isSaving,
     isSearching,
     kind,
     lastCreated,
     limit,
+    load,
     query,
-    results,
+    recent,
+    results: results.items ?? [],
+    resultsError: results.error,
     saveMemory,
     search,
     setContent,

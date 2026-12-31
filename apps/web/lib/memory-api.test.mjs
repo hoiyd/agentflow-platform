@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 
-import { createMemory, searchMemories, getMemory, mutateMemory } from "./memory-api.ts";
+import { createMemory, listMemories, searchMemories, getMemory, mutateMemory } from "./memory-api.ts";
 import { APIError, setWorkspaceID } from "./api-client.ts";
 
 function mockFetch(t, body, onRequest = () => {}) {
@@ -18,6 +18,23 @@ function mockFetch(t, body, onRequest = () => {}) {
     globalThis.fetch = originalFetch;
   });
 }
+
+test("recent memories use an uncached workspace GET and preserve server order", async (t) => {
+  const memories = [{ id: "9", version: 2 }, { id: "10", version: 1 }];
+  mockFetch(t, memories, (url, options) => {
+    assert.match(String(url), /\/api\/memories$/);
+    assert.equal(options.method ?? "GET", "GET");
+    assert.equal(options.body, undefined);
+    assert.equal(options.cache, "no-store");
+    assert.equal(new Headers(options.headers).get("X-Workspace-ID"), "11");
+  });
+  assert.deepEqual(await listMemories(), memories);
+});
+
+test("a malformed recent list is not an empty workspace", async (t) => {
+  mockFetch(t, { memories: [] });
+  await assert.rejects(listMemories(), /recent memories/i);
+});
 
 test("memory creation sends the workspace-scoped manual record", async (t) => {
   let request = {};

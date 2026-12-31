@@ -69,6 +69,13 @@ func (s *PostgresStore) ListMemoryCandidates(conversationID string) ([]domain.Me
 	return queryRows(s.db, scanMemoryCandidate, query, args...)
 }
 
+func (s *PostgresStore) ListRecentMemories(workspaceID string) ([]domain.Memory, error) {
+	return queryRows(s.db, func(row scanner) (domain.Memory, error) { return scanMemory(row) },
+		`SELECT `+memoryColumns+` FROM memories m
+		WHERE m.workspace_id=$1 AND m.deleted_at IS NULL
+		ORDER BY m.created_at DESC, m.id DESC LIMIT $2`, NormalizeWorkspaceID(workspaceID), RecentMemoryLimit)
+}
+
 func (s *PostgresStore) CreateMemory(memory domain.Memory, embedding domain.MemoryEmbedding) (domain.Memory, error) {
 	return s.createMemory(memory, embedding, false)
 }

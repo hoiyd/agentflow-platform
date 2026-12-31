@@ -10,6 +10,7 @@ import (
 
 // Administration is explicit user maintenance, never an autonomous ADD proposal.
 type Administration interface {
+	ListRecentMemories(context.Context, string) ([]domain.Memory, error)
 	GetMemory(context.Context, string, string) (domain.MemoryDetail, error)
 	MutateMemory(context.Context, string, string, domain.MemoryMutation) (domain.MemoryMutationResult, error)
 }
@@ -26,6 +27,14 @@ func (p *BuiltinProvider) administration(ctx context.Context) (store.MemoryMutat
 		return nil, errors.New("memory store does not support mutations")
 	}
 	return target, nil
+}
+
+func (p *BuiltinProvider) ListRecentMemories(ctx context.Context, workspaceID string) ([]domain.Memory, error) {
+	target, err := p.administration(ctx)
+	if err != nil {
+		return nil, err
+	}
+	return target.ListRecentMemories(workspaceID)
 }
 
 func (p *BuiltinProvider) GetMemory(ctx context.Context, workspaceID, id string) (domain.MemoryDetail, error) {

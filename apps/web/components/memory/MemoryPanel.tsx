@@ -1,10 +1,10 @@
 "use client";
 
-import { Check, Search, Save, Pencil, Trash2, History } from "lucide-react";
-import { useState } from "react";
+import { ArrowLeft, Check, Search, Save, Pencil, Trash2, History, RefreshCw } from "lucide-react";
+import { useEffect, useState } from "react";
 import { useWorkspaceReadOnly } from "../identity/WorkspaceContext";
 
-import type { MemoryInfo, RetrievedMemory } from "../../lib/memory-api";
+import type { MemoryInfo } from "../../lib/memory-api";
 import { MemoryMutationDialog, type MemoryDialogMode } from "./MemoryMutationDialog";
 import type { MemoryWorkbenchModel } from "./useMemoryWorkbench";
 
@@ -21,6 +21,10 @@ export function MemoryPanel({ model }: { model: MemoryWorkbenchModel }) {
   const [selection, setSelection] = useState<{ id: string; mode: MemoryDialogMode } | null>(null);
   const [lookupID, setLookupID] = useState("");
   const open = (memory: MemoryInfo, mode: MemoryDialogMode) => setSelection({ id: memory.id, mode });
+  const { load, recent } = model;
+
+  useEffect(() => { void load(); }, [load]);
+
   return (
     <section className="memory-panel">
       <div className="memory-workbench">
@@ -69,7 +73,7 @@ export function MemoryPanel({ model }: { model: MemoryWorkbenchModel }) {
             <header className="memory-operation-header">
               <div><span>Recall</span><h2>Search memory</h2></div>
               <label className="memory-limit">
-                <span>Limit</span>
+                <span>Search limit</span>
                 <select disabled={model.isSearching} onChange={(event) => model.setLimit(Number(event.target.value))} value={model.limit}>
                   <option value={5}>5</option>
                   <option value={10}>10</option>
@@ -93,7 +97,17 @@ export function MemoryPanel({ model }: { model: MemoryWorkbenchModel }) {
               <input aria-label="Memory ID" placeholder="Memory ID" value={lookupID} onChange={(event) => setLookupID(event.target.value)} />
               <button className="secondary-action" type="submit" disabled={!lookupID.trim()}><History size={15} /> History</button>
             </form>
-            <MemoryResults hasSearched={model.hasSearched} items={model.results} onOpen={open} />
+            <div className="memory-results-header">
+              <h3>{recent ? "Recent memories" : "Search results"}</h3>
+              {recent ? (
+                <button className="secondary-action" type="button" title="Refresh recent memories" aria-label="Refresh recent memories" disabled={model.isLoading} onClick={() => void load()}>
+                  <RefreshCw size={15} />
+                </button>
+              ) : (
+                <button className="secondary-action" type="button" onClick={() => void load()}><ArrowLeft size={15} /> Back to recent</button>
+              )}
+            </div>
+            <MemoryResults model={model} onOpen={open} />
           </section>
         </div>
       </div>
@@ -102,32 +116,34 @@ export function MemoryPanel({ model }: { model: MemoryWorkbenchModel }) {
   );
 }
 
-function MemoryResults({ hasSearched, items, onOpen }: { hasSearched: boolean; items: RetrievedMemory[]; onOpen: (memory: MemoryInfo, mode: MemoryDialogMode) => void }) {
-  if (!hasSearched) {
-    return <div className="memory-empty">No recall query yet.</div>;
-  }
-  if (items.length === 0) {
-    return <div className="memory-empty">No matching memory.</div>;
+function MemoryResults({ model, onOpen }: { model: MemoryWorkbenchModel; onOpen: (memory: MemoryInfo, mode: MemoryDialogMode) => void }) {
+  const { recent, results, resultsError, isLoading } = model;
+  if (resultsError) return <div className="error" role="alert">{resultsError}</div>;
+  if (isLoading) return <div className="memory-empty" role="status">{recent ? "Loading recent memories..." : "Searching..."}</div>;
+  if (results.length === 0) {
+    return <div className="memory-empty">{recent ? "No saved memories." : "No matching memory."}</div>;
   }
   return (
     <div className="memory-results">
-      {items.map((item, index) => (
-        <article className="memory-result" key={item.memory.id}>
-          <div className="memory-rank"><span>{String(index + 1).padStart(2, "0")}</span><i style={{ width: `${scoreWidth(item.score)}%` }} /></div>
+      {results.map(({ memory, rank }, index) => (
+        <article className="memory-result" key={memory.id}>
+          {rank ? <div className="memory-rank"><span>{String(index + 1).padStart(2, "0")}</span><i style={{ width: `${scoreWidth(rank.score)}%` }} /></div> : null}
           <div className="memory-result-main">
             <div className="memory-result-heading">
-              <strong>{item.memory.kind.replaceAll("_", " ")}</strong>
-              <code>{formatScore(item.score)}</code>
-              <MemoryActions memory={item.memory} onOpen={onOpen} />
+              <strong>{memory.kind.replaceAll("_", " ")}</strong>
+              {rank ? <code>{formatScore(rank.score)}</code> : null}
+              <MemoryActions memory={memory} onOpen={onOpen} />
             </div>
-            <p>{item.memory.content}</p>
+            <p>{memory.content}</p>
             <div className="memory-result-meta">
-              <span>Version {item.memory.version}</span>
-              <span>Similarity {formatScore(item.similarity)}</span>
-              <span>Recency +{formatScore(item.recency_boost)}</span>
-              {item.memory.conversation_id ? <span>Conversation {shortID(item.memory.conversation_id)}</span> : null}
-              {item.memory.run_id ? <span>Run {shortID(item.memory.run_id)}</span> : null}
-              <time dateTime={item.memory.created_at}>{formatDate(item.memory.created_at)}</time>
+              <span>Version {memory.version}</span>
+              {rank ? <>
+                <span>Similarity {formatScore(rank.similarity)}</span>
+                <span>Recency +{formatScore(rank.recency_boost)}</span>
+              </> : null}
+              {memory.conversation_id ? <span>Conversation {shortID(memory.conversation_id)}</span> : null}
+              {memory.run_id ? <span>Run {shortID(memory.run_id)}</span> : null}
+              <time dateTime={memory.created_at}>{formatDate(memory.created_at)}</time>
             </div>
           </div>
         </article>

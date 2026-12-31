@@ -132,5 +132,15 @@ func TestProductionExactMemoryDeduplication(t *testing.T) {
 	if manual.ID == afterDeleteID || manual.SourceMessageID != "" {
 		t.Fatalf("manual write was deduplicated: %+v", manual)
 	}
+	model.Close()
+	var saved []domain.Memory
+	durableTestRequest(t, server, "GET", "/api/memories", nil, 200, &saved)
+	visible := map[string]bool{}
+	for _, item := range saved {
+		visible[item.ID] = true
+	}
+	if !visible[manual.ID] || !visible[afterDeleteID] || visible[firstID] {
+		t.Fatalf("unexpected saved memories with provider offline: %v", visible)
+	}
 	t.Logf("exact Memory dedup: fixture=memory-dedup-fixture first=%s duplicate=%s near=%s after_delete=%s manual=%s; production HTTP, pgvector, synthetic provider", firstID, duplicateID, nearbyID, afterDeleteID, manual.ID)
 }

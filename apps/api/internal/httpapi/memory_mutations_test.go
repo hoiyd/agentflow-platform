@@ -99,6 +99,7 @@ func TestMemoryMutationHTTPFailureMapping(t *testing.T) {
 		}
 	}
 	h := &Handler{memories: memoryFailureOperations{err: errors.New("offline")}}
+	assertHandlerFailure(t, h.Routes().ServeHTTP, httptest.NewRequest("GET", "/api/memories", nil), 503)
 	for _, handle := range []http.HandlerFunc{h.getMemory, h.mutateMemory} {
 		w := httptest.NewRecorder()
 		handle(w, httptest.NewRequest("POST", "/", nil))
@@ -106,4 +107,6 @@ func TestMemoryMutationHTTPFailureMapping(t *testing.T) {
 			t.Fatalf("unsupported provider status %d", w.Code)
 		}
 	}
+	h.memories = memorypkg.NewBuiltinProvider(fixturestore.New(), newHTTPFixtureClientForTest(), memorypkg.ProviderOptions{})
+	assertHandlerFailure(t, h.Routes().ServeHTTP, httptest.NewRequest("GET", "/api/memories", nil), 500)
 }

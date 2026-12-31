@@ -168,7 +168,8 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        get?: never;
+        /** @description List non-deleted memories in the authorized Workspace, newest created first (descending ID for ties). Does not use embeddings. */
+        get: operations["listRecentMemories"];
         put?: never;
         /** @description Commit an explicit curated Memory in the authorized Workspace. Optional provenance must resolve inside the same Workspace/Conversation; caller-provided audit attribution is not authorization. An existing ID cannot be overwritten through create. */
         post: operations["createMemory"];
@@ -3401,6 +3402,28 @@ export interface operations {
             404: components["responses"]["NotFound"];
             409: components["responses"]["Conflict"];
             500: components["responses"]["InternalError"];
+        };
+    };
+    listRecentMemories: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Recent manual and conversation-derived memories, or an empty array. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Memory"][];
+                };
+            };
+            500: components["responses"]["InternalError"];
+            503: components["responses"]["ServiceUnavailable"];
         };
     };
     createMemory: {

@@ -79,9 +79,15 @@ test("Memory save, recall, correction history, and deletion retain their version
   expect(response.status()).toBe(201);
   const memory = await response.json();
   await expect(page.locator(".memory-saved")).toContainText(content);
+  const results = page.locator(".memory-results");
+  await expect(results).toContainText(content);
+  await expect(results).not.toContainText("Similarity");
+  await expect(page.getByRole("combobox", { name: "Search limit" })).toHaveValue("10");
+  await expect(page.getByText(/^\d+ recent$/)).toBeVisible();
   await page.getByRole("textbox", { name: "Memory search query" }).fill("PostgreSQL databases");
   await page.getByRole("button", { name: "Search", exact: true }).click();
-  await expect(page.locator(".memory-results")).toContainText(content);
+  await expect(results).toContainText("Similarity");
+  await expect(results).toContainText(content);
   await page.locator(".memory-saved").getByRole("button", { name: "Correct memory" }).click();
   const dialog = page.getByRole("dialog", { name: "Correct memory" });
   const corrected = "Project convention: functional tests use isolated versioned PostgreSQL databases.";
@@ -91,6 +97,7 @@ test("Memory save, recall, correction history, and deletion retain their version
   await dialog.getByRole("button", { name: "Save correction" }).click();
   await expect(page.getByRole("dialog", { name: "Memory history" })).toContainText("Version 2");
   await page.getByRole("button", { name: "Close memory dialog" }).click();
+  await expect(results).toContainText(corrected);
   const detail = await request.get(`${api}/api/memories/${memory.id}`);
   expect(detail.ok()).toBe(true);
   const value = await detail.json();
@@ -98,15 +105,33 @@ test("Memory save, recall, correction history, and deletion retain their version
   expect(value.memory.content).toBe(corrected);
   expect(value.changes).toHaveLength(1);
   await test.info().attach("memory-evidence", { body: JSON.stringify(value), contentType: "application/json" });
+  const reopen = async () => {
+    await page.reload();
+    const loaded = page.waitForResponse(r => r.url() === `${api}/api/memories` && r.request().method() === "GET");
+    await page.getByRole("button", { name: "Memory", exact: true }).click();
+    const listing = await loaded;
+    expect(listing.status()).toBe(200);
+    return listing.json();
+  };
+  expect(await reopen()).toContainEqual(expect.objectContaining({ id: memory.id, version: 2, content: corrected }));
+  await expect(results).toContainText(corrected);
+  await expect(results).not.toContainText(content);
+  await test.info().attach("recent-memories.png", { body: await page.screenshot(), contentType: "image/png" });
+  await page.getByRole("textbox", { name: "Memory search query" }).fill("PostgreSQL databases");
   await page.getByRole("button", { name: "Search", exact: true }).click();
   const recalled = page.locator(".memory-result").filter({ hasText: corrected });
+  await expect(recalled).toContainText("Similarity");
+  await page.getByRole("button", { name: "Back to recent" }).click();
   await expect(recalled).toBeVisible();
+  await expect(recalled).not.toContainText("Similarity");
   await recalled.getByRole("button", { name: "Delete memory" }).click();
   const deletion = page.getByRole("dialog", { name: "Delete memory" });
   await deletion.getByRole("textbox", { name: "Reason", exact: true }).fill("Fixture cleanup");
   await deletion.getByRole("button", { name: "Delete memory", exact: true }).click();
   await expect(page.getByRole("dialog", { name: "Memory history" })).toContainText("Deleted from recall");
   await page.getByRole("button", { name: "Close memory dialog" }).click();
+  await expect(page.getByRole("button", { name: "Refresh recent memories" })).toBeEnabled();
+  await expect(recalled).toHaveCount(0);
   const searched = page.waitForResponse(response => response.url() === `${api}/api/memories/search` && response.request().method() === "POST");
   await page.getByRole("button", { name: "Search", exact: true }).click();
   const searchResponse = await searched;
@@ -120,4 +145,12 @@ test("Memory save, recall, correction history, and deletion retain their version
   expect(tombstone.memory.version).toBe(3);
   expect(tombstone.memory.content).toBe("");
   expect(tombstone.memory.deleted_at).toBeTruthy();
+  expect(await reopen()).not.toContainEqual(expect.objectContaining({ id: memory.id }));
+  await expect(page.getByRole("button", { name: "Refresh recent memories" })).toBeEnabled();
+  await expect(recalled).toHaveCount(0);
+  await test.info().attach("memory-browse.json", { contentType: "application/json", body: JSON.stringify({
+    memory_id: memory.id, content, corrected, deleted_version: tombstone.memory.version,
+    checks: ["recent after save", "ranked search", "corrected after reload", "delete from recent", "absent after reload"],
+    environment: "Desktop, production Next.js and Go, disposable Postgres, fixture embeddings. No live model."
+  }) });
 });

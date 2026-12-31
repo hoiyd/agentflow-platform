@@ -31,7 +31,7 @@ flowchart LR
 
 Agent Runtime depends only on `RecallForContext`; explicit Memory APIs depend on
 `Recall`, `Commit`, and the separate `Administration` capability
-(`GetMemory` / `MutateMemory`); the post-response path submits `SyncTurn`. Provider
+(`ListRecentMemories`, `GetMemory`, `MutateMemory`); the post-response path submits `SyncTurn`. Provider
 construction, initialization, and shutdown remain in the application
 composition root, so changing the provider does not change the Turn Engine.
 
@@ -160,14 +160,17 @@ failure retain their existing best-effort behavior. Model Request Capture is a
 separate boundary and continues to honor its configured metadata-only,
 redacted, or full retention mode.
 
-The explicit `POST /api/memories` and `POST /api/memories/search` APIs remain
-available and are consumed by the **Memory** workspace. Operators can save an
-intentional Memory record and inspect semantic Recall results, including score,
-similarity, recency boost, kind, and available Run/Conversation provenance.
-Manual writes carry `metadata.source=manual_workbench`. The same workspace offers
-correction, deletion, and change history for both manual and conversation-derived
-Memory. History can also be opened by Memory ID, including a deleted record after
-a page reload. Implicit message copying has been replaced with conservative curation.
+## Browse and search
+
+**Memory** opens with the current Workspace's 50 most recent non-deleted
+records, both manual and conversation-derived. `GET /api/memories` orders by
+`created_at DESC, id DESC` without embeddings. Corrections update the content
+in place. Deletions free a slot but leave history accessible by Memory ID.
+
+Manual saves (`POST /api/memories`) carry `metadata.source=manual_workbench`.
+Semantic search (`POST /api/memories/search`) ranks matches independently of
+the recent list. Only search results show score, similarity and recency boost.
+Both views offer correction, deletion and history.
 
 Memory writes and recall always carry a normalized Workspace namespace. The
 provider inherits it from the source Message/Run; explicit HTTP requests resolve

@@ -41,6 +41,7 @@ func (h *Handler) registerConversationRoutes(mux *http.ServeMux) {
 }
 
 func (h *Handler) registerMemoryRoutes(mux *http.ServeMux) {
+	mux.HandleFunc("GET /api/memories", h.listRecentMemories)
 	mux.HandleFunc("POST /api/memories", h.createMemory)
 	mux.HandleFunc("POST /api/memories/search", h.searchMemories)
 	mux.HandleFunc("GET /api/memories/{id}", h.getMemory)

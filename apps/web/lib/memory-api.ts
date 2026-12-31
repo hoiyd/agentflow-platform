@@ -1,4 +1,4 @@
-import { apiArray, apiObject, jsonRequest } from "./api-client.ts";
+import { apiArray, apiJSON, apiObject, jsonRequest } from "./api-client.ts";
 import type { components } from "./api-contract.gen.ts";
 
 type MemorySchemas = components["schemas"];
@@ -7,6 +7,12 @@ export type MemoryInfo = MemorySchemas["Memory"];
 export type RetrievedMemory = MemorySchemas["RetrievedMemory"];
 export type CreateMemoryInput = MemorySchemas["CreateMemoryRequest"];
 export type SearchMemoriesInput = MemorySchemas["MemorySearchRequest"];
+
+export async function listMemories(): Promise<MemoryInfo[]> {
+  const items = await apiJSON("/api/memories", { cache: "no-store" }, { errorMessage: "Failed to load recent memories" });
+  if (!Array.isArray(items)) throw new Error("Invalid recent memories response: expected an array");
+  return items;
+}
 
 export async function createMemory(input: CreateMemoryInput): Promise<MemoryInfo> {
   return apiObject<MemoryInfo>(
