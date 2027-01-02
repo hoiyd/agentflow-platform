@@ -3,6 +3,7 @@ package httpapi
 import (
 	"bytes"
 	"encoding/json"
+	"fmt"
 	"net/http/httptest"
 	"strings"
 	"testing"
@@ -108,6 +109,42 @@ func resourceHTTPContracts(t *testing.T, backend store.Store, workspace, foreign
 	jsonCall("GET", memoryURL, "/api/memories/{id}", foreign, "", 404)
 	jsonCall("POST", "/api/memories", "/api/memories", workspace, `{"kind":"fact","content":"bad scope","workspace_id":"`+foreign+`"}`, 400)
 	jsonCall("POST", "/api/memories/search", "/api/memories/search", workspace, `{"query":"x","workspace_id":"`+foreign+`"}`, 400)
+
+	// The newer, corrected record takes one slot ahead of 50 tied older records.
+	for i := range 50 {
+		_, err := backend.CreateMemory(domain.Memory{
+			WorkspaceID: workspace, ID: fmt.Sprintf("old_%02d", i), Kind: "fact",
+			Content: "Older fact", CreatedAt: time.Unix(100, 0),
+		}, domain.MemoryEmbedding{Embedding: make([]float64, 1536)})
+		if err != nil {
+			t.Fatal(err)
+		}
+	}
+	recent := func(scope string) []domain.Memory {
+		t.Helper()
+		body := jsonCall("GET", "/api/memories", "/api/memories", scope, "", 200)
+		var items []domain.Memory
+		if err := json.Unmarshal(body, &items); err != nil || items == nil {
+			t.Fatalf("expected Memory array, got %s", body)
+		}
+		return items
+	}
+	calls := embedder.calls.Load()
+	if len(recent(foreign)) != 0 {
+		t.Fatal("listed another workspace's Memory")
+	}
+	if items := recent(workspace); len(items) != 50 || items[0].ID != memory.ID || items[0].Content != "Corrected source boundary." ||
+		items[0].Version != 2 || items[1].ID != "old_49" || items[49].ID != "old_01" {
+		t.Fatalf("unexpected recent Memory order or version: %+v", items)
+	}
+	jsonCall("POST", memoryURL+"/mutations", "/api/memories/{id}/mutations", workspace,
+		`{"operation_id":"withdraw","expected_version":2,"action":"delete","actor":"user","reason":"withdraw"}`, 200)
+	if items := recent(workspace); len(items) != 50 || items[0].ID != "old_49" || items[49].ID != "old_00" {
+		t.Fatal("deletion did not free a slot in recent Memory")
+	}
+	if embedder.calls.Load() != calls {
+		t.Fatal("browsing or deleting Memory required embedding")
+	}
 
 	jsonCall("GET", "/api/documents", "/api/documents", workspace, "", 200)
 	upload, contentType := multipartUploadBody(t, "protocol.md", "# Protocol\nContracts preserve source boundaries.")

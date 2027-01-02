@@ -160,16 +160,31 @@
   font-size: 13px;
 }
 
+.memory-results-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin-bottom: 10px;
+}
+
+.memory-results-header h3 {
+  margin: 0;
+  font-size: 14px;
+}
+
 .memory-results {
   border-top: 1px solid var(--border);
 }
 
 .memory-result {
+  border-bottom: 1px solid var(--border);
+  padding: 17px 0;
+}
+
+.memory-result:has(.memory-rank) {
   display: grid;
   grid-template-columns: 54px minmax(0, 1fr);
   gap: 16px;
-  border-bottom: 1px solid var(--border);
-  padding: 17px 0;
 }
 
 .memory-rank {

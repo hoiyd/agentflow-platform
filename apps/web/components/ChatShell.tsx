@@ -322,7 +322,7 @@ export function ChatShell({ initialConversationId = "", initialView = "chat" }: 
           isCancelingRun={isCancelingRun}
           isRunStreaming={isRunStreaming}
           isSavingConversationTitle={isSavingConversationTitle}
-          memoryStatus={memory.hasSearched ? `${memory.results.length} matches` : "Recall ready"}
+          memoryStatus={memory.status}
           onCancelEdit={cancelEditingTitle}
           onCancelRun={() => void handleCancelRun()}
           onConversationTitleDraftChange={setConversationTitleDraft}

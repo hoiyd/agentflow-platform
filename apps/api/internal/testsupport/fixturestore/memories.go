@@ -11,6 +11,25 @@ import (
 	"agentflow-platform/apps/api/internal/store"
 )
 
+func (s *Store) ListRecentMemories(workspaceID string) ([]domain.Memory, error) {
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	workspaceID = store.NormalizeWorkspaceID(workspaceID)
+	items := []domain.Memory{}
+	for _, item := range s.data.Memories {
+		if item.WorkspaceID == workspaceID && item.DeletedAt == nil {
+			items = append(items, item)
+		}
+	}
+	sort.Slice(items, func(i, j int) bool {
+		if items[i].CreatedAt.Equal(items[j].CreatedAt) {
+			return items[i].ID > items[j].ID
+		}
+		return items[i].CreatedAt.After(items[j].CreatedAt)
+	})
+	return items[:min(len(items), store.RecentMemoryLimit)], nil
+}
+
 func (s *Store) CreateCuratedMemory(memory domain.Memory, embedding domain.MemoryEmbedding) (domain.Memory, error) {
 	return s.CreateMemory(memory, embedding)
 }

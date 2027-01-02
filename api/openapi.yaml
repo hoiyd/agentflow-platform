@@ -216,6 +216,21 @@ paths:
         '409': { $ref: '#/components/responses/Conflict' }
         '500': { $ref: '#/components/responses/InternalError' }
   /api/memories:
+    get:
+      operationId: listRecentMemories
+      tags: [Memory]
+      description: List non-deleted memories in the authorized Workspace, newest created first (descending ID for ties). Does not use embeddings.
+      responses:
+        '200':
+          description: Recent manual and conversation-derived memories, or an empty array.
+          content:
+            application/json:
+              schema:
+                type: array
+                maxItems: 50
+                items: { $ref: '#/components/schemas/Memory' }
+        '503': { $ref: '#/components/responses/ServiceUnavailable' }
+        '500': { $ref: '#/components/responses/InternalError' }
     post:
       operationId: createMemory
       tags: [Memory]
