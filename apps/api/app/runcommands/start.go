@@ -142,20 +142,22 @@ func (c Commands) Start(ctx context.Context, scope Scope, req domain.ChatRequest
 	if err != nil {
 		return err
 	}
-	history, err := scoped.ListMessages(conversation)
-	if err != nil {
-		return err
+	mode := agent.NormalizeChatMode(req.Mode)
+	prepare := c.Runtime.PrepareChatRunWithContract
+	var history []domain.Message
+	if mode == agent.ChatModeAutonomous {
+		prepare = c.Runtime.PrepareAutonomousRunWithContract
+	} else {
+		history, err = scoped.ListMessages(conversation)
+		if err != nil {
+			return err
+		}
 	}
 	if observer.Conversation != nil {
 		observer.Conversation(conversation)
 	}
 	// Only admitted work detaches; queued requests still honor caller cancellation.
 	ctx = context.WithoutCancel(ctx)
-	mode := agent.NormalizeChatMode(req.Mode)
-	prepare := c.Runtime.PrepareChatRunWithContract
-	if mode == agent.ChatModeAutonomous {
-		prepare = c.Runtime.PrepareAutonomousRunWithContract
-	}
 	prepared, err := prepare(ctx, req.AgentID, conversation, contract)
 	if err != nil {
 		if failure.Describe(err).Source == "project_guidance" {
